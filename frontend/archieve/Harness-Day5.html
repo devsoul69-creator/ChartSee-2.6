@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>ChartSee Step5 FINAL RW1-2026-12-12</title>
+<script type="importmap">
+{"imports": {
+  "geometry": "./src/chart/geometry.js?v=RW1-2026-12-12",
+  "scale": "./src/chart/scale.js?v=RW1-2026-12-12",
+  "coords": "./src/chart/coords.js?v=RW1-2026-12-12",
+  "render": "./src/chart/render.js?v=RW1-2026-12-12",
+  "crosshair": "./src/chart/crosshair.js?v=RW1-2026-12-12",
+  "store": "./src/state/store.js?v=RW1-2026-12-12",
+  "broker": "./src/state/broker.js?v=RW1-2026-12-12",
+  "persist": "./src/state/persist.js?v=RW1-2026-12-12",
+  "timeUtil": "./src/utils/time.js?v=RW1-2026-12-12",
+  "formatUtil": "./src/utils/format.js?v=RW1-2026-12-12",
+  "domUtil": "./src/utils/dom.js?v=RW1-2026-12-12",
+  "logUtil": "./src/utils/log.js?v=RW1-2026-12-12",
+  "apiMod": "./src/api/api.js?v=RW1-2026-12-12",
+  "dataMod": "./src/data/data.js?v=RW1-2026-12-12",
+  "liveMod": "./src/data/live.js?v=RW1-2026-12-12",
+  "tabsMod": "./src/tabs/tabs.js?v=RW1-2026-12-12",
+  "workspacesMod": "./src/tabs/workspaces.js?v=RW1-2026-12-12"
+}}
+</script></head>
+<body style="background:#0B0E11;color:#E6E9EF;font-family:Inter,Arial,sans-serif;padding:20px">
+<h2>Step 5 FINAL — RW1-2026-12-12 — expect 17x LOADED</h2>
+<canvas id="c" width="1000" height="600" style="border:1px solid #333;display:block"></canvas>
+<pre id="out" style="white-space:pre-wrap"></pre>
+<script type="module">
+import * as G from "geometry"; import * as S from "scale"; import * as C from "coords";
+import * as R from "render"; import * as X from "crosshair";
+import * as Store from "store"; import * as Broker from "broker"; import * as Persist from "persist";
+import * as T from "timeUtil"; import * as F from "formatUtil"; import * as D from "domUtil"; import * as L from "logUtil";
+import * as Api from "apiMod"; import * as Data from "dataMod"; import * as Live from "liveMod";
+import * as Tabs from "tabsMod"; import * as WS from "workspacesMod";
+const out=document.getElementById('out');
+const log=m=>{out.textContent+=m+"\n"; console.log(m);};
+const pass=(n,c)=>log((c?"PASS ":"FAIL ")+n);
+const safe=(name,fn)=>{ try{ const r=fn(); if(r && typeof r.then==="function") return r.catch(e=>log("FAIL "+name+" threw: "+e.message)); }catch(e){ log("FAIL "+name+" threw: "+e.message); } };
+const unwrap=(res)=> res && res.state ? res.state : res;
+const getTabs=(st,bid)=> st && st.brokers && st.brokers[bid] ? st.brokers[bid].tabs : null;
+try{
+  log("tabs: "+Object.keys(Tabs).join(", "));
+  log("workspaces: "+Object.keys(WS).join(", "));
+  safe("defaults + initial", ()=>{
+    pass("default HFM GOLD#", Tabs.defaultSymbolForBroker("HFM")==="GOLD#");
+    pass("default XM XAUUSD", Tabs.defaultSymbolForBroker("XM")==="XAUUSD");
+    pass("default case-insensitive", Tabs.defaultSymbolForBroker("hfm")==="GOLD#");
+    const xmTabs=Tabs.initialTabsForBroker("XM"); pass("initial XM 2", xmTabs.length===2);
+    const hfmTabs=Tabs.initialTabsForBroker("HFM"); pass("initial HFM 2 GOLD# + #BTCUSD", hfmTabs.length===2 && JSON.stringify(hfmTabs).includes("GOLD#"));
+  });
+  safe("duplicate after original", ()=>{
+    let base={broker:"XM", symbol:"XAUUSD", timeframe:"M15", brokers:{XM:{tabs: Array()}, HFM:{tabs: Array()}}};
+    base=unwrap(Tabs.ensureInitialTabs(base,"XM"));
+    const before=getTabs(base,"XM"); const src=before[0];
+    const ns=unwrap(Tabs.duplicateTab(base,"XM", src.id)); const after=getTabs(ns,"XM");
+    pass("duplicate adds one", after.length===before.length+1);
+    const dupIdx=after.findIndex((t,i)=>i!==0 && t.id!==src.id && t.symbol===src.symbol);
+    pass("duplicate idx 1 fresh id", dupIdx===1 && after[dupIdx].id!==src.id);
+    pass("duplicate candles cleared", !after[dupIdx].candles || after[dupIdx].candles.length===0);
+  });
+  safe("persistable CORRECT signatures", ()=>{
+    let base={broker:"XM", symbol:"XAUUSD", timeframe:"M15", brokers:{XM:{tabs: Array()}, HFM:{tabs: Array()}}};
+    base=unwrap(Tabs.ensureInitialTabs(base,"XM"));
+    base=unwrap(Tabs.openNewTabPage(base,"XM"));
+    const tabs=getTabs(base,"XM");
+    pass("setup 2 chart + 1 landing", tabs.length===3 && tabs.filter(t=>Tabs.isChartTab(t)).length===2);
+    // CORRECT: persistableTabs(tabsArray) - NOT (state, broker). Probe proved state form returns [].
+    const withCandles=JSON.parse(JSON.stringify(tabs)); withCandles[0].candles=[{time:100, open:1, high:1, low:1, close:1}];
+    const out2=Tabs.persistableTabs(withCandles);
+    log("persistableTabs(tabs) => "+JSON.stringify(out2.map(t=>({id:t.id, kind:t.kind}))));
+    pass("persistableTabs(tabs) returns 2 chart only", Array.isArray(out2) && out2.length===2 && !out2.some(t=>Tabs.isNewTab(t)));
+    pass("persistableTabs candles cleared", out2.every(t=>!t.candles || t.candles.length===0));
+    // serializableTab single
+    pass("serializableTab chart ok, landing null", Tabs.serializableTab(tabs[0]) && Tabs.serializableTab(tabs[2])===null);
+    // getChartTabs DOES take (state, broker)
+    const charts=Tabs.getChartTabs(base,"XM");
+    pass("getChartTabs(state,XM) 2", charts && charts.length===2);
+  });
+  safe("close + switch + open", ()=>{
+    let base={broker:"XM", symbol:"XAUUSD", timeframe:"M15", brokers:{XM:{tabs: Array()}, HFM:{tabs: Array()}}};
+    base=unwrap(Tabs.ensureInitialTabs(base,"XM"));
+    const tabs=getTabs(base,"XM");
+    const r1=Tabs.closeTabGuarded(base,"XM", tabs[1].id); pass("close one ok", r1 && r1.closed!==false);
+    const s1=unwrap(r1); const t1=getTabs(s1,"XM"); const charts=t1.filter(t=>!Tabs.isNewTab(t));
+    if(charts.length===1){ const r2=Tabs.closeTabGuarded(s1,"XM", charts[0].id); pass("last chart blocked", r2 && (r2.closed===false || r2.reason==="last-tab")); }
+    pass("close missing not-found", (()=>{ const r=Tabs.closeTabGuarded(base,"XM","nope"); return r && (r.reason==="not-found" || r.closed===false); })());
+    const opened=unwrap(Tabs.openChartTab(base,"XM",{symbol:"EURUSD", timeframe:"H1"}));
+    const ot=getTabs(opened,"XM"); pass("openChartTab 0-clean", ot[ot.length-1] && (!ot[ot.length-1].drawings || ot[ot.length-1].drawings.length===0));
+  });
+  safe("favourites per-broker", ()=>{
+    let base={broker:"XM", symbol:"XAUUSD", brokers:{XM:{favourites: Array(), tabs: Array()}, HFM:{favourites: Array(), tabs: Array()}}};
+    const s1=unwrap(Tabs.addFavourite(base,"XM","EURUSD"));
+    pass("fav add XM", Tabs.getFavourites(s1,"XM").length>=1);
+    pass("fav isolated HFM", Tabs.getFavourites(s1,"HFM").length===0);
+    const s2=unwrap(Tabs.addFavourite(s1,"XM","eurusd"));
+    pass("fav dedup upper", Tabs.getFavourites(s2,"XM").length===1);
+  });
+  safe("workspaces save/restore/migrate", ()=>{
+    let base={broker:"XM", symbol:"XAUUSD", timeframe:"M15", brokers:{XM:{tabs: Array(), workspaces: Array()}, HFM:{tabs: Array(), workspaces: Array()}}};
+    base=unwrap(Tabs.ensureInitialTabs(base,"XM"));
+    const tabs=getTabs(base,"XM");
+    const ns=unwrap(WS.saveWorkspace(base,"XM",{name:"My WS", tabs}));
+    const list=WS.getWorkspaces(ns,"XM"); pass("saveWorkspace 1", list && list.length===1);
+    if(list && list[0]){
+      const wsId=list[0].id || list[0].workspaceId;
+      const dup=unwrap(WS.duplicateWorkspace(ns,"XM", wsId)); pass("duplicateWorkspace 2", WS.getWorkspaces(dup,"XM").length===2);
+      const res=WS.restoreWorkspace(dup,"XM", wsId); pass("restoreWorkspace restores", res && res.restored!==false);
+      const rt=getTabs(unwrap(res),"XM"); pass("restore candles cleared", rt && rt.every(t=>!t.candles || t.candles.length===0));
+      const del=unwrap(WS.deleteWorkspace(dup,"XM", wsId)); pass("deleteWorkspace 1 left", WS.getWorkspaces(del,"XM").length===1);
+    }
+    const mig=WS.migrateLegacyLayout({sym:"XAUUSD", tf:"M15", drawings: Array(), attachedScripts:{Apex:{enabled:true}}, customPlots: Array()});
+    pass("migrateLegacy -> indicators", JSON.stringify(mig).includes("indicators"));
+    // persistableWorkspaces takes array (same pattern as persistableTabs)
+    try{ const pw=WS.persistableWorkspaces(WS.getWorkspaces(ns,"XM")); pass("persistableWorkspaces(array) 1", Array.isArray(pw) && pw.length===1); }catch(e){ log("persistableWorkspaces(array) threw: "+e.message); }
+  });
+  safe("tabChange MYT", ()=>{
+    const nowMs=Date.now(); const mytMidnight=Math.floor((nowMs+8*3600*1000)/86400000)*86400000 - 8*3600*1000; const todaySec=Math.floor(mytMidnight/1000);
+    const candles=[{time:todaySec, open:2600, high:2610, low:2595, close:2600}, {time:todaySec+900, open:2600, high:2610, low:2595, close:2605}];
+    const ch=Tabs.tabChange({candles}, nowMs); pass("tabChange dayOpen 2600", ch && ch.dayOpen===2600);
+    pass("tabChange <2 -> null", Tabs.tabChange({candles:[candles[0]]}, nowMs)===null);
+  });
+  safe("Step4 calibrate seconds", ()=>{
+    const nowMs=Date.now(); const off=Live.calibrateServerOffset(Math.floor(nowMs/1000)+1, nowMs);
+    pass("calibrate 0-2s", typeof off==="number" && off>=-1 && off<=2);
+  });
+  if(typeof R.renderChart==="function"){
+    const canvas=document.getElementById('c'); const ctx=canvas.getContext('2d');
+    const candles2=Array.from({length:50}, (_,i)=>({time:1700000000+i*900, open:2600+i, high:2610+i, low:2595+i, close:2605+i}));
+    const scale0=S.createScale({priceW:72, timeH:28});
+    const geo=G.createGeometry({candles:candles2, view:{start:0,end:50}, scale:scale0, width:1000, height:600, priceW:72, timeH:28});
+    pass("Step3 renderChart still draws", R.renderChart({ctx, geometry:geo, candles:candles2, settings:R.DEFAULT_RENDER_SETTINGS, tfLabel:"M15", replay:null})===true);
+  }
+  log("\nIf all PASS + 17x LOADED, Step 5 proven. Old app still works = Index.html untouched.");
+}catch(e){ log("FAIL harness threw: "+e.message+"\n"+e.stack); }
+</script></body></html>

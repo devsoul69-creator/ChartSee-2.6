@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>ChartSee Step6 Harness RW1-2026-12-12</title>
+<script type="importmap">
+{"imports": {
+  "geometry": "./src/chart/geometry.js?v=RW1-2026-12-12",
+  "scale": "./src/chart/scale.js?v=RW1-2026-12-12",
+  "coords": "./src/chart/coords.js?v=RW1-2026-12-12",
+  "render": "./src/chart/render.js?v=RW1-2026-12-12",
+  "crosshair": "./src/chart/crosshair.js?v=RW1-2026-12-12",
+  "store": "./src/state/store.js?v=RW1-2026-12-12",
+  "broker": "./src/state/broker.js?v=RW1-2026-12-12",
+  "persist": "./src/state/persist.js?v=RW1-2026-12-12",
+  "timeUtil": "./src/utils/time.js?v=RW1-2026-12-12",
+  "formatUtil": "./src/utils/format.js?v=RW1-2026-12-12",
+  "domUtil": "./src/utils/dom.js?v=RW1-2026-12-12",
+  "logUtil": "./src/utils/log.js?v=RW1-2026-12-12",
+  "apiMod": "./src/api/api.js?v=RW1-2026-12-12",
+  "dataMod": "./src/data/data.js?v=RW1-2026-12-12",
+  "liveMod": "./src/data/live.js?v=RW1-2026-12-12",
+  "tabsMod": "./src/tabs/tabs.js?v=RW1-2026-12-12",
+  "workspacesMod": "./src/tabs/workspaces.js?v=RW1-2026-12-12",
+  "chartMod": "./src/chart/chart.js?v=RW1-2026-12-12",
+  "drawingsMod": "./src/chart/drawings.js?v=RW1-2026-12-12"
+}}
+</script></head>
+<body style="background:#0B0E11;color:#E6E9EF;font-family:Inter,Arial,sans-serif;padding:20px">
+<h2>Step 6 Harness — RW1-2026-12-12 — expect 19x LOADED</h2>
+<canvas id="c" width="1000" height="600" style="border:1px solid #333;display:block"></canvas>
+<pre id="out" style="white-space:pre-wrap"></pre>
+<script type="module">
+import * as G from "geometry"; import * as S from "scale"; import * as C from "coords";
+import * as R from "render"; import * as X from "crosshair";
+import * as Store from "store"; import * as Broker from "broker"; import * as Persist from "persist";
+import * as T from "timeUtil"; import * as F from "formatUtil"; import * as D from "domUtil"; import * as L from "logUtil";
+import * as Api from "apiMod"; import * as Data from "dataMod"; import * as Live from "liveMod";
+import * as Tabs from "tabsMod"; import * as WS from "workspacesMod";
+import * as Chart from "chartMod"; import * as Draw from "drawingsMod";
+const out=document.getElementById('out');
+const log=m=>{out.textContent+=m+"\n"; console.log(m);};
+const pass=(n,c)=>log((c?"PASS ":"FAIL ")+n);
+try{
+  log("chart: "+Object.keys(Chart).join(", "));
+  log("drawings: "+Object.keys(Draw).join(", "));
+  // DRAWINGS
+  pass("drawings exports createDrawing", typeof Draw.createDrawing==="function");
+  pass("drawings exports add/update/remove/duplicate", typeof Draw.addDrawing==="function" && typeof Draw.updateDrawing==="function" && typeof Draw.removeDrawing==="function" && typeof Draw.duplicateDrawing==="function");
+  const tl=Draw.createDrawing({type:"trendline", points:[{time:100, price:2600},{time:200, price:2610}]});
+  pass("drawings trendline 2pts valid", tl && tl.type==="trendline" && tl.points.length===2);
+  pass("drawings trendline 1pt invalid -> null", Draw.createDrawing({type:"trendline", points:[{time:100, price:2600}]})===null);
+  pass("drawings bad type -> null", Draw.createDrawing({type:"nope", points:[{time:1, price:1}]})===null);
+  pass("drawings horizontal 1pt valid", Draw.createDrawing({type:"horizontal", points:[{time:100, price:2600}]})!==null);
+  pass("drawings rect 2pts valid", Draw.createDrawing({type:"rectangle", points:[{time:100, price:2600},{time:200, price:2610}]})!==null);
+  pass("drawings fib 2pts valid", Draw.createDrawing({type:"fib", points:[{time:100, price:2600},{time:200, price:2610}]})!==null);
+  const before=[]; const afterAdd=Draw.addDrawing(before, tl);
+  pass("drawings add pure input unmutated", before.length===0 && afterAdd.length===1);
+  pass("drawings add duplicate id no-op", Draw.addDrawing(afterAdd, tl).length===1);
+  const upd=Draw.updateDrawing(afterAdd, tl.id, {color:"rgb(255,0,0)", label:"A"});
+  pass("drawings update color/label", upd[0].color==="rgb(255,0,0)" && upd[0].label==="A");
+  pass("drawings update pure", afterAdd[0].color!==upd[0].color);
+  pass("drawings update bad points rejected", Draw.updateDrawing(afterAdd, tl.id, {points:[{time:1, price:1}]}).length===1 && Draw.updateDrawing(afterAdd, tl.id, {points:[{time:1, price:1}]})[0].points.length===2);
+  const dup=Draw.duplicateDrawing(afterAdd, tl.id);
+  pass("drawings duplicate after original fresh id", dup.length===2 && dup[1].id!==tl.id && dup[1].points.length===2);
+  pass("drawings remove", Draw.removeDrawing(dup, tl.id).length===1);
+  pass("drawings serializable", Draw.serializableDrawings(afterAdd).length===1 && Draw.serializableDrawings(afterAdd)[0].id===tl.id);
+  pass("drawings migrate legacy", Draw.migrateLegacyDrawings([{type:"trendline", points:[{time:1, price:1},{time:2, price:2}]}]).length===1);
+  // CHART
+  pass("chart exports createChartState", typeof Chart.createChartState==="function");
+  const candles=Array.from({length:120}, (_,i)=>({time:1700000000+i*900, open:2600+i, high:2610+i, low:2595+i, close:2605+i}));
+  const tab={id:"t1", broker:"XM", symbol:"XAUUSD", timeframe:"M15", chartType:"candles", scale:{priceW:72, timeH:28, priceZoom:1, priceCenter:null, pricePan:0, userZoomed:false, scaleMode:"normal"}, view:{start:0, end:0}, drawings:[], indicators:[]};
+  const st=Chart.createChartState({tab, candles, width:1000, height:600});
+  pass("chart create state keeps candles", st.candles.length===120);
+  pass("chart create view last 100", st.view.end===120 && st.view.start===20);
+  const panned=Chart.panChart(st, 10);
+  pass("chart pan +10 shifts view", panned.view.start===30 && panned.view.end===130-10);
+  pass("chart pan pure", st.view.start===20);
+  const zoomed=Chart.zoomChart(st, 0.5);
+  pass("chart zoom 0.5 halves span", (zoomed.view.end-zoomed.view.start)===50);
+  const sym=Chart.changeSymbol(st, "EURUSD");
+  pass("chart changeSymbol clears candles + view", sym.tab.symbol==="EURUSD" && sym.candles.length===0 && sym.view.end===0);
+  pass("chart changeSymbol pure", st.tab.symbol==="XAUUSD" && st.candles.length===120);
+  const tf=Chart.changeTimeframe(st, "H1");
+  pass("chart changeTimeframe clears candles", tf.tab.timeframe==="H1" && tf.candles.length===0);
+  const ticked=Chart.applyTick(st, {time:1700000000+119*900, price:2700});
+  pass("chart applyTick same bucket updates close/high", ticked.candles[119].close===2700 && ticked.candles[119].high===2700);
+  const ticked2=Chart.applyTick(st, {time:1700000000+120*900, price:2600});
+  pass("chart applyTick new bucket appends", ticked2.candles.length===121);
+  const geo=Chart.buildGeometry(st);
+  pass("chart buildGeometry returns object", geo && typeof geo==="object");
+  const vis=Chart.getVisibleCandles(st);
+  pass("chart visible = view slice", vis.length===100);
+  const canvas=document.getElementById('c'); const ctx=canvas.getContext('2d');
+  const rendered=Chart.renderState(st, ctx, R.renderChart, R.DEFAULT_RENDER_SETTINGS);
+  pass("chart renderState draws", rendered===true);
+  pass("chart serializable no candles", (()=>{ const s=Chart.serializableChartState(st); return s && !s.candles; })());
+  // Step 5 still green
+  const xmTabs=Tabs.initialTabsForBroker("XM"); pass("Step5 initial XM still 2", xmTabs.length===2);
+  pass("Step5 persistableTabs(tabs) still 2", Tabs.persistableTabs(xmTabs).length===2);
+  log("\nIf all PASS + 19x LOADED, Step 6 proven. Old app still works = Index.html untouched.");
+}catch(e){ log("FAIL harness threw: "+e.message+"\n"+e.stack); }
+</script></body></html>

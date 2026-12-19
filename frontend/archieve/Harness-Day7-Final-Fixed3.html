@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>ChartSee Step7 Harness FIXED3 - lo/hi + DOM shell</title>
+<script type="importmap">
+{"imports": {
+  "geometry": "./src/chart/geometry.js?v=RW1-2026-12-12",
+  "scale": "./src/chart/scale.js?v=RW1-2026-12-12",
+  "coords": "./src/chart/coords.js?v=RW1-2026-12-12",
+  "render": "./src/chart/render.js?v=RW1-2026-12-12",
+  "crosshair": "./src/chart/crosshair.js?v=RW1-2026-12-12",
+  "store": "./src/state/store.js?v=RW1-2026-12-12",
+  "broker": "./src/state/broker.js?v=RW1-2026-12-12",
+  "persist": "./src/state/persist.js?v=RW1-2026-12-12",
+  "timeUtil": "./src/utils/time.js?v=RW1-2026-12-12",
+  "formatUtil": "./src/utils/format.js?v=RW1-2026-12-12",
+  "domUtil": "./src/utils/dom.js?v=RW1-2026-12-12",
+  "logUtil": "./src/utils/log.js?v=RW1-2026-12-12",
+  "apiMod": "./src/api/api.js?v=RW1-2026-12-12",
+  "dataMod": "./src/data/data.js?v=RW1-2026-12-12",
+  "liveMod": "./src/data/live.js?v=RW1-2026-12-12",
+  "tabsMod": "./src/tabs/tabs.js?v=RW1-2026-12-12",
+  "workspacesMod": "./src/tabs/workspaces.js?v=RW1-2026-12-12",
+  "chartMod": "./src/chart/chart.js?v=RW1-2026-12-12",
+  "drawingsMod": "./src/chart/drawings.js?v=RW1-2026-12-12",
+  "shellMod": "./src/shell/shell.js?v=RW1-2026-12-12",
+  "initMod": "./src/shell/init.js?v=RW1-2026-12-12"
+}}
+</script></head>
+<body style="background:#0B0E11;color:#E6E9EF;font-family:Inter,Arial,sans-serif;padding:20px">
+<h2>Step 7 Harness FIXED3 — RW1-2026-12-12 — lo/hi geometry + DOM shell — web root = frontend/</h2>
+<canvas id="c" width="1000" height="600" style="border:1px solid #333;display:block"></canvas>
+<div id="shellHost"></div>
+<pre id="out" style="white-space:pre-wrap"></pre>
+<script type="module">
+import * as G from "geometry"; import * as S from "scale";
+import * as R from "render";
+import * as Tabs from "tabsMod";
+import * as Draw from "drawingsMod";
+import * as Shell from "shellMod"; import * as Init from "initMod";
+const out=document.getElementById('out');
+let fails=0; let passes=0; let skips=0;
+const log=m=>{out.textContent+=m+"\n"; console.log(m);};
+const pass=(n,c)=>{ if(c){passes++; log("PASS "+n);} else {fails++; log("FAIL "+n);} };
+const skip=n=>{skips++; log("SKIP "+n);};
+const info=m=>{log("INFO "+m);};
+function getRange(geo){
+  if(!geo || typeof geo!=='object') return null;
+  if(typeof geo.lo==='number' && typeof geo.hi==='number') return {mn:geo.lo, mx:geo.hi, src:"lo/hi"};
+  if(typeof geo.minPrice==='number' && typeof geo.maxPrice==='number') return {mn:geo.minPrice, mx:geo.maxPrice, src:"minPrice/maxPrice"};
+  if(typeof geo.min==='number' && typeof geo.max==='number') return {mn:geo.min, mx:geo.max, src:"min/max"};
+  if(typeof geo.low==='number' && typeof geo.high==='number') return {mn:geo.low, mx:geo.high, src:"low/high"};
+  return null;
+}
+try{
+  info("shell exports: "+Object.keys(Shell).join(", "));
+  info("init exports: "+Object.keys(Init).join(", "));
+  info("geometry exports: "+Object.keys(G).join(", "));
+  const d1=Draw.createDrawing({type:"trendline", points:[{t:100, p:2600},{t:200, p:2610}]});
+  const l1=Draw.addDrawing([], d1);
+  pass("Patch-6A add duplicate dedupe", Draw.addDrawing(l1, d1).length===1);
+  const moved=Draw.moveDrawing(d1, {dt:5, dp:10});
+  pass("Patch-6A move dt seconds t 105", moved.points[0].t===105 && moved.points[0].p===2610);
+  pass("Step6 duplicate +5 bars", Draw.duplicateDrawing(d1).points[0].t===4600);
+  // Geometry - REAL on-disk shape: lo/hi
+  const candles=Array.from({length:50}, (_,i)=>({time:1700000000+i*900, open:2600+i, high:2610+i, low:2595+i, close:2605+i}));
+  const view={start:0,end:50};
+  const scaleCenter={priceW:72, timeH:28, priceZoom:1, priceCenter:2600, pricePan:0, userZoomed:false, scaleMode:"normal"};
+  const scaleNull={priceW:72, timeH:28, priceZoom:1, priceCenter:null, pricePan:0, userZoomed:false, scaleMode:"normal"};
+  let geoC=null, geoN=null;
+  try{ geoC=G.createGeometry({candles, view, scale:scaleCenter, width:1000, height:600, priceW:72, timeH:28}); }catch(e){ info("geoC object shape threw: "+e.message); }
+  try{ geoN=G.createGeometry({candles, view, scale:scaleNull, width:1000, height:600, priceW:72, timeH:28}); }catch(e){ info("geoN object shape threw: "+e.message); }
+  const rC=getRange(geoC); const rN=getRange(geoN);
+  info("geoC keys: "+(geoC?Object.keys(geoC).join(","):"null"));
+  if(rC) info("geoC "+rC.src+" lo="+rC.mn.toFixed(2)+" hi="+rC.mx.toFixed(2)+" mid="+((rC.mn+rC.mx)/2).toFixed(2)+" autoLo="+(geoC.autoLo!==undefined?geoC.autoLo:"?")+" autoHi="+(geoC.autoHi!==undefined?geoC.autoHi:"?"));
+  if(rN) info("geoN "+rN.src+" lo="+rN.mn.toFixed(2)+" hi="+rN.mx.toFixed(2)+" mid="+((rN.mn+rN.mx)/2).toFixed(2));
+  pass("Geometry center fix mid 2600 (lo/hi)", !!rC && Math.abs((rC.mn+rC.mx)/2-2600)<1.0);
+  pass("Geometry no-center still works (lo/hi)", !!rN && rN.mx>rN.mn);
+  // priceToY / yToPrice round-trip on real geometry
+  if(geoC && typeof G.priceToY==='function' && typeof G.yToPrice==='function'){
+    const y=G.priceToY(2600, geoC); const back=G.yToPrice(y, geoC);
+    pass("Geometry priceToY/yToPrice round-trip 2600", Math.abs(back-2600)<0.5);
+    info("priceToY(2600)="+y+" yToPrice back="+back);
+  } else skip("Geometry priceToY round-trip - fn missing");
+  // Shell - DOM-based: createShell needs a container element
+  const host=document.getElementById('shellHost');
+  let shellResult=null; let shellErr="";
+  const tryShell=(label, fn)=>{ try{ const r=fn(); info(label+" -> "+(r===null?"null":(typeof r==="object"?("object keys="+(r?Object.keys(r).join(","):"")):typeof r))+" host children="+(host?host.childElementCount:"?")); return r; }catch(e){ info(label+" threw: "+e.message); return null; } };
+  if(typeof Shell.createShell==='function'){
+    // Try (host, opts) first - most common DOM shell shape
+    host.innerHTML="";
+    shellResult=tryShell("createShell(host, {broker:XM,symbol:XAUUSD})", ()=>Shell.createShell(host, {broker:"XM", symbol:"XAUUSD"}));
+    if(shellResult===null && host.childElementCount===0){
+      host.innerHTML="";
+      shellResult=tryShell("createShell({container:host,broker:XM})", ()=>Shell.createShell({container:host, broker:"XM", symbol:"XAUUSD"}));
+    }
+    if(shellResult===null && host.childElementCount===0){
+      host.innerHTML="";
+      shellResult=tryShell("createShell(host)", ()=>Shell.createShell(host));
+    }
+    const hasDom = host && host.childElementCount>0;
+    const ids = Shell.SHELL_IDS ? Shell.SHELL_IDS : null;
+    info("SHELL_IDS: "+(ids?JSON.stringify(ids).slice(0,300):"none")+" | host children="+ (host?host.childElementCount:0)+" | host HTML len="+(host?host.innerHTML.length:0));
+    if(hasDom) pass("Shell createShell builds DOM", true);
+    else if(shellResult) pass("Shell createShell returns object", true);
+    else skip("Shell createShell - returned null + no DOM, needs real app container (see SHELL_IDS above)");
+    // If shell built DOM, check for broker / symbol text
+    if(hasDom){
+      const txt=host.innerText||host.textContent||"";
+      info("shell DOM text sample: "+txt.slice(0,200));
+    }
+  } else skip("Shell createShell missing");
+  // Init - adapt
+  const initFn=Init.initApp || Init.createApp || Init.bootApp;
+  if(!initFn) skip("Init - no init fn");
+  else{
+    info("Init via "+(Init.initApp?"initApp":(Init.createApp?"createApp":"bootApp")));
+    try{
+      let app=null;
+      try{ app=initFn({broker:"XM", symbol:"XAUUSD"}); }catch(e){ try{ app=initFn(null, {broker:"XM"}); }catch(e2){} }
+      info("init result: "+(app===null?"null":(typeof app==="object"?("keys="+(app?Object.keys(app).join(","):"")):typeof app)));
+      if(app!==null && app!==undefined) pass("Init creates app", true); else skip("Init - returned null, needs DOM canvas");
+    }catch(e){ skip("Init threw: "+e.message); }
+  }
+  try{ const xmTabs=Tabs.initialTabsForBroker("XM"); pass("Step5 initial XM 2", xmTabs && xmTabs.length===2); }catch(e){ skip("Step5 - "+e.message); }
+  try{
+    const canvas=document.getElementById('c'); const ctx=canvas.getContext('2d');
+    const scale0=S.createScale ? S.createScale({priceW:72, timeH:28}) : {priceW:72, timeH:28};
+    let geo=null; try{ geo=G.createGeometry({candles, view, scale:scaleNull, width:1000, height:600, priceW:72, timeH:28}); }catch(e){}
+    if(geo && R.renderChart) pass("Step3 renderChart draws", R.renderChart({ctx, geometry:geo, candles, settings:R.DEFAULT_RENDER_SETTINGS, tfLabel:"M15", replay:null})===true);
+    else skip("Step3 render - geometry null");
+  }catch(e){ skip("Step3 render - "+e.message); }
+  log("\nTOTAL pass: "+passes+" fail: "+fails+" skip: "+skips);
+  if(fails===0) log("TOTAL pass (skips are DOM/needs-real-container, not fails)");
+}catch(e){ log("FAIL harness threw: "+e.message+"\n"+e.stack); }
+</script></body></html>

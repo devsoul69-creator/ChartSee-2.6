@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>ChartSee Step6 Probe RW1-2026-12-12</title>
+<script type="importmap">
+{"imports": {
+  "geometry": "./src/chart/geometry.js?v=RW1-2026-12-12",
+  "scale": "./src/chart/scale.js?v=RW1-2026-12-12",
+  "coords": "./src/chart/coords.js?v=RW1-2026-12-12",
+  "render": "./src/chart/render.js?v=RW1-2026-12-12",
+  "crosshair": "./src/chart/crosshair.js?v=RW1-2026-12-12",
+  "chartMod": "./src/chart/chart.js?v=RW1-2026-12-12",
+  "drawingsMod": "./src/chart/drawings.js?v=RW1-2026-12-12"
+}}
+</script></head>
+<body style="background:#0B0E11;color:#E6E9EF;font-family:Inter,Arial,sans-serif;padding:20px">
+<h2>Step 6 Probe — real drawings API — RW1-2026-12-12</h2>
+<pre id="out" style="white-space:pre-wrap"></pre>
+<script type="module">
+import * as Chart from "chartMod"; import * as Draw from "drawingsMod";
+const out=document.getElementById('out');
+const log=m=>{out.textContent+=m+"\n"; console.log(m);};
+const tryCall=(label, fn)=>{ try{ const r=fn(); log(label+" => "+JSON.stringify(r)); }catch(e){ log(label+" THREW: "+e.message); } };
+try{
+  log("chart: "+Object.keys(Chart).join(", "));
+  log("drawings: "+Object.keys(Draw).join(", "));
+  log("--- createDrawing shapes ---");
+  tryCall("createDrawing trendline {t,p} 2pts", ()=>Draw.createDrawing({type:"trendline", points:[{t:100, p:2600},{t:200, p:2610}]}));
+  tryCall("createDrawing trendline {time,price} 2pts", ()=>Draw.createDrawing({type:"trendline", points:[{time:100, price:2600},{time:200, price:2610}]}));
+  tryCall("createDrawing trendline {t,p} 1pt", ()=>Draw.createDrawing({type:"trendline", points:[{t:100, p:2600}]}));
+  tryCall("createDrawing bad type", ()=>Draw.createDrawing({type:"nope", points:[{t:1, p:1},{t:2, p:2}]}));
+  tryCall("createDrawing horizontal {t,p} 1pt", ()=>Draw.createDrawing({type:"horizontal", points:[{t:100, p:2600}]}));
+  tryCall("createDrawingId()", ()=>Draw.createDrawingId());
+  tryCall("pointsForType trendline", ()=>Draw.pointsForType ? Draw.pointsForType("trendline") : "no pointsForType");
+  tryCall("normalizePoint {time,price}", ()=>Draw.normalizePoint ? Draw.normalizePoint({time:100, price:2600}) : "no normalizePoint");
+  tryCall("normalizePoint {t,p}", ()=>Draw.normalizePoint ? Draw.normalizePoint({t:100, p:2600}) : "no normalizePoint");
+  log("--- list ops: try both signatures ---");
+  const d1=Draw.createDrawing({type:"trendline", points:[{t:100, p:2600},{t:200, p:2610}]});
+  log("d1 id: "+(d1 && d1.id)+" type: "+(d1 && d1.type));
+  tryCall("addDrawing([], d1)", ()=>Draw.addDrawing([], d1));
+  tryCall("addDrawing(d1) single", ()=>Draw.addDrawing(d1));
+  const list1=(()=>{ try{ const r=Draw.addDrawing([], d1); return Array.isArray(r) ? r : null; }catch(e){ return null; } })();
+  log("list1 is array len: "+(list1 ? list1.length : "null"));
+  if(list1){
+    tryCall("addDrawing(list1, d1) duplicate id", ()=>Draw.addDrawing(list1, d1));
+    tryCall("deleteDrawing(list1, d1.id)", ()=>Draw.deleteDrawing(list1, d1.id));
+    tryCall("updateDrawing(list1, id, {label:A})", ()=>Draw.updateDrawing(list1, d1.id, {label:"A"}));
+    tryCall("updateDrawing(d1, {label:A}) single", ()=>Draw.updateDrawing(d1, {label:"A"}));
+    tryCall("duplicateDrawing(d1) single", ()=>Draw.duplicateDrawing(d1));
+    tryCall("duplicateDrawing(list1, id)", ()=>Draw.duplicateDrawing(list1, d1.id));
+    tryCall("duplicateDrawingInList(list1, id)", ()=>Draw.duplicateDrawingInList(list1, d1.id));
+    tryCall("moveDrawing(d1, {dt:5, dp:10})", ()=>Draw.moveDrawing(d1, {dt:5, dp:10}));
+    tryCall("moveDrawing(list1, id, {dt:5})", ()=>Draw.moveDrawing(list1, d1.id, {dt:5}));
+    tryCall("serializableDrawing(d1)", ()=>Draw.serializableDrawing(d1));
+    tryCall("persistableDrawings(list1)", ()=>Draw.persistableDrawings(list1));
+    tryCall("migrateDrawings legacy i1/p1", ()=>Draw.migrateDrawings([{type:"trendline", i1:0, p1:2600, i2:10, p2:2610}]));
+    tryCall("migrateDrawings legacy time/price", ()=>Draw.migrateDrawings([{type:"trendline", points:[{time:100, price:2600},{time:200, price:2610}]}]));
+  }
+  log("--- chart zone / drag ---");
+  tryCall("DIVIDER_HALF", ()=>Draw.DIVIDER_HALF || Chart.DIVIDER_HALF);
+  tryCall("classifyPointerZone chart", ()=>Chart.classifyPointerZone ? Chart.classifyPointerZone({x:100, y:100, chartW:1000, chartH:600}) : "no classify");
+  tryCall("classifyPointerZone divider 6px", ()=>Chart.classifyPointerZone ? Chart.classifyPointerZone({x:995, y:100, chartW:1000, chartH:600}) : "no classify");
+  tryCall("classifyPointerZone 7px inside", ()=>Chart.classifyPointerZone ? Chart.classifyPointerZone({x:993, y:100, chartW:1000, chartH:600}) : "no classify");
+  log("\nREAD THIS: paste full output. The probe tells us the real signatures: does createDrawing want {t,p} or {time,price}? Does add/delete/update/duplicate take (list,id) or (drawing)? Does 1pt trendline return null or a draft?");
+}catch(e){ log("FAIL probe threw: "+e.message+"\n"+e.stack); }
+</script></body></html>

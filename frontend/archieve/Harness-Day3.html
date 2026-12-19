@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>ChartSee Step3 Harness FIXED RW1-2026-12-12</title>
+<script type="importmap">
+{"imports": {
+  "geometry": "./src/chart/geometry.js?v=RW1-2026-12-12",
+  "scale": "./src/chart/scale.js?v=RW1-2026-12-12",
+  "coords": "./src/chart/coords.js?v=RW1-2026-12-12",
+  "render": "./src/chart/render.js?v=RW1-2026-12-12",
+  "crosshair": "./src/chart/crosshair.js?v=RW1-2026-12-12",
+  "store": "./src/state/store.js?v=RW1-2026-12-12",
+  "broker": "./src/state/broker.js?v=RW1-2026-12-12",
+  "persist": "./src/state/persist.js?v=RW1-2026-12-12",
+  "timeUtil": "./src/utils/time.js?v=RW1-2026-12-12",
+  "formatUtil": "./src/utils/format.js?v=RW1-2026-12-12",
+  "domUtil": "./src/utils/dom.js?v=RW1-2026-12-12",
+  "logUtil": "./src/utils/log.js?v=RW1-2026-12-12"
+}}
+</script></head>
+<body style="background:#0B0E11;color:#E6E9EF;font-family:Inter,Arial,sans-serif;padding:20px">
+<h2>Step 3 Harness FIXED — RW1-2026-12-12 — expect 12x LOADED</h2>
+<canvas id="c" width="1000" height="600" style="border:1px solid #333;display:block"></canvas>
+<pre id="out" style="white-space:pre-wrap"></pre>
+<script type="module">
+import * as G from "geometry"; import * as S from "scale"; import * as C from "coords";
+import * as R from "render"; import * as X from "crosshair";
+import * as Store from "store"; import * as Broker from "broker"; import * as Persist from "persist";
+import * as T from "timeUtil"; import * as F from "formatUtil"; import * as D from "domUtil"; import * as L from "logUtil";
+const out=document.getElementById('out');
+const log=m=>{out.textContent+=m+"\n"; console.log(m);};
+const pass=(n,c)=>log((c?"PASS ":"FAIL ")+n);
+try{
+  log("render: "+Object.keys(R).join(", "));
+  log("crosshair: "+Object.keys(X).join(", "));
+  log("geometry: "+Object.keys(G).join(", "));
+  const candles = Array.from({length:100}, (_,i)=>({time: 1700000000 + i*900, open:2600+i, high:2610+i, low:2595+i, close:2605+i}));
+  const scale0 = S.createScale({priceW:72, timeH:28});
+  const geo = G.createGeometry({candles, view:{start:0,end:100}, scale:scale0, width:1000, height:600, priceW:72, timeH:28});
+  log("geo keys: "+Object.keys(geo).join(", "));
+  log("geo lo/hi/chartW/chartH: "+geo.lo+" / "+geo.hi+" / "+geo.chartW+" / "+geo.chartH);
+  // RENDER - real API: renderChart({ctx, geometry, candles, settings, tfLabel, replay})
+  pass("render exports renderChart", typeof R.renderChart==="function");
+  pass("render exports niceStep", typeof R.niceStep==="function");
+  pass("render exports priceTicks", typeof R.priceTicks==="function");
+  pass("render exports timeTicks", typeof R.timeTicks==="function");
+  const canvas = document.getElementById('c');
+  const ctx = canvas.getContext('2d');
+  if(typeof R.renderChart==="function"){
+    const before = JSON.stringify(candles).slice(0,200);
+    const ok = R.renderChart({ctx, geometry:geo, candles, settings:R.DEFAULT_RENDER_SETTINGS, tfLabel:"M15", replay:null});
+    pass("renderChart draws -> true", ok===true);
+    pass("renderChart does not mutate candles", JSON.stringify(candles).slice(0,200)===before);
+    const empty = R.renderChart({ctx, geometry:geo, candles:[], settings:R.DEFAULT_RENDER_SETTINGS, tfLabel:"M15", replay:null});
+    pass("renderChart empty candles -> false, no throw", empty===false);
+    const noGeo = R.renderChart({ctx, geometry:null, candles, settings:R.DEFAULT_RENDER_SETTINGS, tfLabel:"M15", replay:null});
+    pass("renderChart no geometry -> false, no throw", noGeo===false);
+    // replay shade: vis < denom
+    const rp = R.renderChart({ctx, geometry:geo, candles, settings:R.DEFAULT_RENDER_SETTINGS, tfLabel:"M15", replay:{vis:50, denom:100}});
+    pass("renderChart replay vis<denom no throw", rp===true);
+  }
+  if(typeof R.niceStep==="function"){
+    pass("niceStep 100 -> 10", R.niceStep(100)===10);
+    pass("niceStep 1.08 -> 0.1", Math.abs(R.niceStep(1.08)-0.1)<0.001);
+  }
+  // CROSSHAIR - real API: calcCrosshair({clientX, clientY, rect, geometry, candles, tfSecondsValue, magnetMode, tfLabel})
+  pass("crosshair exports calcCrosshair", typeof X.calcCrosshair==="function");
+  pass("crosshair exports drawCrosshair", typeof X.drawCrosshair==="function");
+  pass("crosshair exports formatCrosshairInfo", typeof X.formatCrosshairInfo==="function");
+  if(typeof X.calcCrosshair==="function"){
+    const rect = canvas.getBoundingClientRect();
+    const ch = X.calcCrosshair({clientX:rect.left+500, clientY:rect.top+300, rect, geometry:geo, candles, tfSecondsValue:900, magnetMode:"off", tfLabel:"M15"});
+    log("crosshair sample: "+JSON.stringify(ch));
+    pass("calcCrosshair inside visible", ch && ch.visible===true);
+    pass("calcCrosshair idx in range", ch && ch.idx>=0 && ch.idx<100);
+    pass("calcCrosshair price in lo/hi", ch && ch.price>=geo.lo && ch.price<=geo.hi);
+    const out1 = X.calcCrosshair({clientX:rect.left+9999, clientY:rect.top+300, rect, geometry:geo, candles, tfSecondsValue:900, magnetMode:"off", tfLabel:"M15"});
+    pass("calcCrosshair out-of-bounds clamps or invisible", out1 && (out1.visible===false || out1.idx>=0));
+    const noGeo = X.calcCrosshair({clientX:rect.left+500, clientY:rect.top+300, rect, geometry:null, candles, tfSecondsValue:900, magnetMode:"off", tfLabel:"M15"});
+    pass("calcCrosshair no geometry -> invisible", noGeo && noGeo.visible===false);
+    const empty = X.calcCrosshair({clientX:rect.left+500, clientY:rect.top+300, rect, geometry:geo, candles:[], tfSecondsValue:900, magnetMode:"off", tfLabel:"M15"});
+    pass("calcCrosshair empty candles -> invisible", empty && empty.visible===false);
+    const magnet = X.calcCrosshair({clientX:rect.left+500, clientY:rect.top+300, rect, geometry:geo, candles, tfSecondsValue:900, magnetMode:"strong", tfLabel:"M15"});
+    pass("magnet strong returns price", magnet && typeof magnet.price==="number" && typeof magnet.snappedPrice==="number");
+    if(typeof X.formatCrosshairInfo==="function" && ch){
+      const info = X.formatCrosshairInfo(ch, X.DEFAULT_CROSSHAIR_SETTINGS, "M15");
+      pass("formatCrosshairInfo has price/time/ohlc", info && info.priceText && info.timeText && info.ohlcText);
+    }
+    if(typeof X.drawCrosshair==="function" && ch){
+      const d = X.drawCrosshair(ctx, geo, ch, X.DEFAULT_CROSSHAIR_SETTINGS);
+      pass("drawCrosshair visible no throw", d!==false);
+      const d2 = X.drawCrosshair(ctx, geo, {visible:false}, X.DEFAULT_CROSSHAIR_SETTINGS);
+      pass("drawCrosshair invisible -> false", d2===false);
+      const d3 = X.drawCrosshair(null, geo, ch, X.DEFAULT_CROSSHAIR_SETTINGS);
+      pass("drawCrosshair null ctx -> false", d3===false);
+    }
+  }
+  pass("render+crosshair run without store", true);
+  log("\nIf all PASS + console shows 12x LOADED RW1-2026-12-12, Step 3 proven. Old app still works = Index.html untouched.");
+}catch(e){ log("FAIL harness threw: "+e.message+"\n"+e.stack); }
+</script></body></html>

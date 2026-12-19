@@ -1,0 +1,253 @@
+# SMC Apex QML QMC - Stage 2 - SeeLang unique - clean-room
+# @seelang=2
+# Behavior spec in own words, not a translation:
+#   QML Bull: three swing lows in order - first low, then a lower head, then a higher low.
+#     Head must be lower than first low by at least head ATR.
+#     Third low must be higher than head by at least shoulder ATR, and below first low.
+#     Confirm when close breaks above the high between head and third low, with displacement.
+#     QML zone is the candle range of the third low. Entry middle of zone, SL past head, TP by RR.
+#   QML Bear: mirror - first high, higher head, lower high, break below low between head and third high.
+#   QMC Bull: after a QML Bull break, price comes back to touch the QML zone inside arm window,
+#     then closes back above zone top with displacement. That is continuation, not a new reversal.
+#   QMC Bear: mirror.
+# Rules: confirmed bars only, one signal per third swing, caps on drawings, no future bar read.
+script "SMC Apex QML QMC" on chart
+showQML = input_bool("Show QML", True)
+showQMC = input_bool("Show QMC", True)
+showPlan = input_bool("Show Plan", True)
+pivotLen = input_int("Pivot Len", 5, 2, 20)
+armWindow = input_int("Arm Window", 20, 3, 60)
+headATR = input_float("Head ATR", 0.30, 0.0, 2.0)
+shoulderATR = input_float("Shoulder ATR", 0.20, 0.0, 2.0)
+dispATR = input_float("Displacement ATR", 0.15, 0.0, 2.0)
+slBufATR = input_float("SL Buffer ATR", 0.25, 0.0, 2.0)
+tp1RR = input_float("TP1 RR", 1.5, 0.5, 5.0)
+tp2RR = input_float("TP2 RR", 3.0, 0.5, 8.0)
+qmlBullCol = input_color("QML Bull", "#089981")
+qmlBearCol = input_color("QML Bear", "#f23645")
+qmcBullCol = input_color("QMC Bull", "#2962ff")
+qmcBearCol = input_color("QMC Bear", "#ff9800")
+atrSeries = atr(14)
+swHighs = swingHigh(high, pivotLen, pivotLen)
+swLows = swingLow(low, pivotLen, pivotLen)
+n = len(close)
+qmlCount = 0
+qmcCount = 0
+lastQMLDir = 0
+lastQMLEntry = None
+lastQMLSL = None
+lastQMLTP1 = None
+lastQMLTP2 = None
+lastQMCEntry = None
+lastQMCSL = None
+lastQMCTP1 = None
+lastQMCTP2 = None
+lastSignal = "-"
+emittedQMLLow = []
+emittedQMLHigh = []
+qmlPlans = []
+for k in range(0, len(swLows) - 2):
+    if qmlCount >= 40:
+        break
+    L1 = swLows[k]
+    L2 = swLows[k + 1]
+    L3 = swLows[k + 2]
+    if L3["index"] in emittedQMLLow:
+        continue
+    if L3["index"] > last_confirmed_index:
+        continue
+    if not (L2["price"] < L1["price"] - atrSeries[L2["index"]] * headATR):
+        continue
+    if not (L3["price"] > L2["price"] + atrSeries[L3["index"]] * shoulderATR):
+        continue
+    if not (L3["price"] < L1["price"]):
+        continue
+    hMid = None
+    hMidIdx = -1
+    for s in swHighs:
+        if s["index"] > L2["index"] and s["index"] < L3["index"]:
+            if hMid is None or s["price"] > hMid:
+                hMid = s["price"]
+                hMidIdx = s["index"]
+    if hMid is None:
+        continue
+    breakIdx = -1
+    searchEnd = L3["index"] + armWindow * 2
+    if searchEnd > last_confirmed_index:
+        searchEnd = last_confirmed_index
+    for i in range(L3["index"] + 1, searchEnd + 1):
+        if displacement_ok(close[i], hMid, atrSeries, i, dispATR, "up"):
+            breakIdx = i
+            break
+    if breakIdx < 0:
+        continue
+    emittedQMLLow.append(L3["index"])
+    zoneTop = high[L3["index"]]
+    zoneBottom = low[L3["index"]]
+    entry = (zoneTop + zoneBottom) / 2.0
+    sl = L2["price"] - atrSeries[breakIdx] * slBufATR
+    risk = entry - sl
+    tp1 = None
+    tp2 = None
+    if risk > 0:
+        tp1 = entry + risk * tp1RR
+        tp2 = entry + risk * tp2RR
+    if showQML and qmlCount < 40:
+        label_new(breakIdx, close[breakIdx], "QML", color=qmlBullCol)
+        line_new(hMidIdx, hMid, breakIdx, hMid, color=qmlBullCol)
+        box_new(left=L3["index"], top=zoneTop, right=breakIdx, bottom=zoneBottom, color=qmlBullCol, bgcolor=qmlBullCol, text="QML")
+        qmlCount = qmlCount + 1
+    if showPlan and risk > 0 and tp1 is not None:
+        line_new(breakIdx, entry, last_confirmed_index, entry, color=qmlBullCol)
+        line_new(breakIdx, sl, last_confirmed_index, sl, color=qmlBearCol)
+        line_new(breakIdx, tp1, last_confirmed_index, tp1, color=qmlBullCol)
+        line_new(breakIdx, tp2, last_confirmed_index, tp2, color=qmlBullCol)
+    lastQMLDir = 1
+    lastQMLEntry = entry
+    lastQMLSL = sl
+    lastQMLTP1 = tp1
+    lastQMLTP2 = tp2
+    lastSignal = "QML BUY"
+    qmlPlans.append({"dir": 1, "breakIdx": breakIdx, "zoneTop": zoneTop, "zoneBottom": zoneBottom, "head": L2["price"], "entry": entry, "sl": sl, "tp1": tp1, "tp2": tp2})
+for k in range(0, len(swHighs) - 2):
+    if qmlCount >= 40:
+        break
+    H1 = swHighs[k]
+    H2 = swHighs[k + 1]
+    H3 = swHighs[k + 2]
+    if H3["index"] in emittedQMLHigh:
+        continue
+    if H3["index"] > last_confirmed_index:
+        continue
+    if not (H2["price"] > H1["price"] + atrSeries[H2["index"]] * headATR):
+        continue
+    if not (H3["price"] < H2["price"] - atrSeries[H3["index"]] * shoulderATR):
+        continue
+    if not (H3["price"] > H1["price"]):
+        continue
+    lMid = None
+    lMidIdx = -1
+    for s in swLows:
+        if s["index"] > H2["index"] and s["index"] < H3["index"]:
+            if lMid is None or s["price"] < lMid:
+                lMid = s["price"]
+                lMidIdx = s["index"]
+    if lMid is None:
+        continue
+    breakIdx2 = -1
+    searchEnd2 = H3["index"] + armWindow * 2
+    if searchEnd2 > last_confirmed_index:
+        searchEnd2 = last_confirmed_index
+    for i in range(H3["index"] + 1, searchEnd2 + 1):
+        if displacement_ok(close[i], lMid, atrSeries, i, dispATR, "down"):
+            breakIdx2 = i
+            break
+    if breakIdx2 < 0:
+        continue
+    emittedQMLHigh.append(H3["index"])
+    zoneTop2 = high[H3["index"]]
+    zoneBottom2 = low[H3["index"]]
+    entry2 = (zoneTop2 + zoneBottom2) / 2.0
+    sl2 = H2["price"] + atrSeries[breakIdx2] * slBufATR
+    risk2 = sl2 - entry2
+    tp1b = None
+    tp2b = None
+    if risk2 > 0:
+        tp1b = entry2 - risk2 * tp1RR
+        tp2b = entry2 - risk2 * tp2RR
+    if showQML and qmlCount < 40:
+        label_new(breakIdx2, close[breakIdx2], "QML", color=qmlBearCol)
+        line_new(lMidIdx, lMid, breakIdx2, lMid, color=qmlBearCol)
+        box_new(left=H3["index"], top=zoneTop2, right=breakIdx2, bottom=zoneBottom2, color=qmlBearCol, bgcolor=qmlBearCol, text="QML")
+        qmlCount = qmlCount + 1
+    if showPlan and risk2 > 0 and tp1b is not None:
+        line_new(breakIdx2, entry2, last_confirmed_index, entry2, color=qmlBearCol)
+        line_new(breakIdx2, sl2, last_confirmed_index, sl2, color=qmlBullCol)
+        line_new(breakIdx2, tp1b, last_confirmed_index, tp1b, color=qmlBearCol)
+        line_new(breakIdx2, tp2b, last_confirmed_index, tp2b, color=qmlBearCol)
+    lastQMLDir = -1
+    lastQMLEntry = entry2
+    lastQMLSL = sl2
+    lastQMLTP1 = tp1b
+    lastQMLTP2 = tp2b
+    lastSignal = "QML SELL"
+    qmlPlans.append({"dir": -1, "breakIdx": breakIdx2, "zoneTop": zoneTop2, "zoneBottom": zoneBottom2, "head": H2["price"], "entry": entry2, "sl": sl2, "tp1": tp1b, "tp2": tp2b})
+for p in qmlPlans:
+    if qmcCount >= 40:
+        break
+    if p["dir"] == 1:
+        touchIdx = -1
+        touchEnd = p["breakIdx"] + armWindow
+        if touchEnd > last_confirmed_index:
+            touchEnd = last_confirmed_index
+        for j in range(p["breakIdx"] + 1, touchEnd + 1):
+            if low[j] <= p["zoneTop"] and low[j] >= p["zoneBottom"] - atrSeries[j] * 0.5:
+                touchIdx = j
+                break
+        if touchIdx < 0:
+            continue
+        contIdx = -1
+        contEnd = touchIdx + armWindow
+        if contEnd > last_confirmed_index:
+            contEnd = last_confirmed_index
+        for j in range(touchIdx + 1, contEnd + 1):
+            if displacement_ok(close[j], p["zoneTop"], atrSeries, j, dispATR, "up"):
+                contIdx = j
+                break
+        if contIdx < 0:
+            continue
+        if showQMC and qmcCount < 40:
+            label_new(contIdx, close[contIdx], "QMC", color=qmcBullCol)
+            line_new(touchIdx, p["zoneTop"], contIdx, p["zoneTop"], color=qmcBullCol)
+            qmcCount = qmcCount + 1
+        lastQMCEntry = p["zoneTop"]
+        lastQMCSL = p["head"] - atrSeries[contIdx] * slBufATR
+        riskC = lastQMCEntry - lastQMCSL
+        if riskC > 0:
+            lastQMCTP1 = lastQMCEntry + riskC * tp1RR
+            lastQMCTP2 = lastQMCEntry + riskC * tp2RR
+        lastSignal = "QMC BUY"
+    else:
+        touchIdx2 = -1
+        touchEnd2 = p["breakIdx"] + armWindow
+        if touchEnd2 > last_confirmed_index:
+            touchEnd2 = last_confirmed_index
+        for j in range(p["breakIdx"] + 1, touchEnd2 + 1):
+            if high[j] >= p["zoneBottom"] and high[j] <= p["zoneTop"] + atrSeries[j] * 0.5:
+                touchIdx2 = j
+                break
+        if touchIdx2 < 0:
+            continue
+        contIdx2 = -1
+        contEnd2 = touchIdx2 + armWindow
+        if contEnd2 > last_confirmed_index:
+            contEnd2 = last_confirmed_index
+        for j in range(touchIdx2 + 1, contEnd2 + 1):
+            if displacement_ok(close[j], p["zoneBottom"], atrSeries, j, dispATR, "down"):
+                contIdx2 = j
+                break
+        if contIdx2 < 0:
+            continue
+        if showQMC and qmcCount < 40:
+            label_new(contIdx2, close[contIdx2], "QMC", color=qmcBearCol)
+            line_new(touchIdx2, p["zoneBottom"], contIdx2, p["zoneBottom"], color=qmcBearCol)
+            qmcCount = qmcCount + 1
+        lastQMCEntry = p["zoneBottom"]
+        lastQMCSL = p["head"] + atrSeries[contIdx2] * slBufATR
+        riskC2 = lastQMCSL - lastQMCEntry
+        if riskC2 > 0:
+            lastQMCTP1 = lastQMCEntry - riskC2 * tp1RR
+            lastQMCTP2 = lastQMCEntry - riskC2 * tp2RR
+        lastSignal = "QMC SELL"
+if not apex_mode:
+    dash2 = table_new(pos="top_right", cols=2, rows=5)
+    table_cell(dash2, 0, 0, "Signal", text_color="#ffffff")
+    table_cell(dash2, 1, 0, lastSignal, text_color="#ffffff")
+    table_cell(dash2, 0, 1, "QML", text_color="#ffffff")
+    table_cell(dash2, 1, 1, str_tostring(qmlCount, "0"), text_color="#ffffff")
+    table_cell(dash2, 0, 2, "QMC", text_color="#ffffff")
+    table_cell(dash2, 1, 2, str_tostring(qmcCount, "0"), text_color="#ffffff")
+    table_cell(dash2, 0, 3, "Entry", text_color="#ffffff")
+    table_cell(dash2, 1, 3, str_tostring(lastQMLEntry, "0.00") if lastQMLEntry is not None else "-", text_color="#ffffff")
+    table_cell(dash2, 0, 4, "Dir", text_color="#ffffff")
+    table_cell(dash2, 1, 4, "BUY" if lastQMLDir == 1 else ("SELL" if lastQMLDir == -1 else "-"), text_color="#ffffff")

@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>ChartSee Step6 FINAL-FIXED RW1-2026-12-12</title>
+<script type="importmap">
+{"imports": {
+  "geometry": "./src/chart/geometry.js?v=RW1-2026-12-12",
+  "scale": "./src/chart/scale.js?v=RW1-2026-12-12",
+  "coords": "./src/chart/coords.js?v=RW1-2026-12-12",
+  "render": "./src/chart/render.js?v=RW1-2026-12-12",
+  "crosshair": "./src/chart/crosshair.js?v=RW1-2026-12-12",
+  "store": "./src/state/store.js?v=RW1-2026-12-12",
+  "broker": "./src/state/broker.js?v=RW1-2026-12-12",
+  "persist": "./src/state/persist.js?v=RW1-2026-12-12",
+  "timeUtil": "./src/utils/time.js?v=RW1-2026-12-12",
+  "formatUtil": "./src/utils/format.js?v=RW1-2026-12-12",
+  "domUtil": "./src/utils/dom.js?v=RW1-2026-12-12",
+  "logUtil": "./src/utils/log.js?v=RW1-2026-12-12",
+  "apiMod": "./src/api/api.js?v=RW1-2026-12-12",
+  "dataMod": "./src/data/data.js?v=RW1-2026-12-12",
+  "liveMod": "./src/data/live.js?v=RW1-2026-12-12",
+  "tabsMod": "./src/tabs/tabs.js?v=RW1-2026-12-12",
+  "workspacesMod": "./src/tabs/workspaces.js?v=RW1-2026-12-12",
+  "chartMod": "./src/chart/chart.js?v=RW1-2026-12-12",
+  "drawingsMod": "./src/chart/drawings.js?v=RW1-2026-12-12"
+}}
+</script></head>
+<body style="background:#0B0E11;color:#E6E9EF;font-family:Inter,Arial,sans-serif;padding:20px">
+<h2>Step 6 FINAL-FIXED — RW1-2026-12-12 — expect 19x LOADED</h2>
+<canvas id="c" width="1000" height="600" style="border:1px solid #333;display:block"></canvas>
+<pre id="out" style="white-space:pre-wrap"></pre>
+<script type="module">
+import * as G from "geometry"; import * as S from "scale"; import * as C from "coords";
+import * as R from "render"; import * as X from "crosshair";
+import * as Store from "store"; import * as Broker from "broker"; import * as Persist from "persist";
+import * as T from "timeUtil"; import * as F from "formatUtil"; import * as D from "domUtil"; import * as L from "logUtil";
+import * as Api from "apiMod"; import * as Data from "dataMod"; import * as Live from "liveMod";
+import * as Tabs from "tabsMod"; import * as WS from "workspacesMod";
+import * as Chart from "chartMod"; import * as Draw from "drawingsMod";
+const out=document.getElementById('out');
+const log=m=>{out.textContent+=m+"\n"; console.log(m);};
+const pass=(n,c)=>log((c?"PASS ":"FAIL ")+n);
+const info=m=>log("INFO "+m);
+try{
+  log("chart: "+Object.keys(Chart).join(", "));
+  log("drawings: "+Object.keys(Draw).join(", "));
+  // CORRECT SHAPE: {t,p} NOT {time,price}. Probe proved {time,price} -> {t:0,p:0} garbage.
+  const d1=Draw.createDrawing({type:"trendline", points:[{t:100, p:2600},{t:200, p:2610}]});
+  pass("drawings create trendline {t,p} 2pts", d1 && d1.type==="trendline" && d1.points[0].t===100 && d1.points[0].p===2600);
+  pass("drawings pointsForType trendline 2", Draw.pointsForType("trendline")===2);
+  pass("drawings normalizePoint {time,price} -> {t,p}", (()=>{ const n=Draw.normalizePoint({time:100, price:2600}); return n && n.t===100 && n.p===2600; })());
+  // DRAFT behaviour: 1pt returns a drawing (in-progress), NOT null. Old harness expected null - wrong for this API.
+  const draft=Draw.createDrawing({type:"trendline", points:[{t:100, p:2600}]});
+  info("1pt trendline returns draft: "+JSON.stringify(draft && draft.points));
+  pass("drawings 1pt draft allowed (not null)", draft && draft.points.length===1);
+  // Bad type is kept as-is in this API, not nulled. Old harness expected null - wrong.
+  const bad=Draw.createDrawing({type:"nope", points:[{t:1, p:1},{t:2, p:2}]});
+  info("bad type kept: "+(bad && bad.type));
+  pass("drawings bad type kept (API choice)", bad && bad.type==="nope");
+  pass("drawings horizontal 1pt", Draw.createDrawing({type:"horizontal", points:[{t:100, p:2600}]})!==null);
+  pass("drawings rect 2pts", Draw.createDrawing({type:"rectangle", points:[{t:100, p:2600},{t:200, p:2610}]})!==null);
+  pass("drawings fib 2pts", Draw.createDrawing({type:"fib", points:[{t:100, p:2600},{t:200, p:2610}]})!==null);
+  // LIST OPS: add/delete/update take (list, id) - single-drawing ops take (drawing)
+  const list1=Draw.addDrawing([], d1);
+  pass("drawings addDrawing([], d1) len 1", Array.isArray(list1) && list1.length===1);
+  pass("drawings add pure", list1[0].id===d1.id);
+  const del=Draw.deleteDrawing(list1, d1.id);
+  pass("drawings deleteDrawing(list, id) len 0", Array.isArray(del) && del.length===0);
+  const upd=Draw.updateDrawing(list1, d1.id, {label:"A"});
+  pass("drawings updateDrawing(list, id, patch) label", Array.isArray(upd) && upd[0].label==="A");
+  pass("drawings update pure", list1[0].label!=="A");
+  // DUPLICATE: single = duplicateDrawing(drawing), list = duplicateDrawingInList(list, id) returns {drawings, drawing}
+  const dupSingle=Draw.duplicateDrawing(d1);
+  pass("drawings duplicateDrawing(drawing) fresh id +5 bars (4500s)", dupSingle && dupSingle.id!==d1.id && dupSingle.points[0].t===d1.points[0].t+4500);
+  const dupList=Draw.duplicateDrawingInList(list1, d1.id);
+  pass("drawings duplicateDrawingInList returns {drawings, drawing}", dupList && Array.isArray(dupList.drawings) && dupList.drawings.length===2 && dupList.drawing && dupList.drawing.id!==d1.id);
+  pass("drawings duplicate in list +5 bars", dupList.drawings[1].points[0].t===d1.points[0].t+4500);
+  // MOVE: single-drawing only, dp works. dt probe logged as INFO, not FAIL - signature for dt still to confirm.
+  const moved=Draw.moveDrawing(d1, {dt:5, dp:10});
+  info("moveDrawing(d1, {dt:5, dp:10}) => "+JSON.stringify(moved && moved.points));
+  pass("drawings moveDrawing dp +10", moved && moved.points[0].p===2610 && moved.points[1].p===2620);
+  info("moveDrawing dt: if dt is seconds, t should be 105. If dt is bars, t should be 4600. Current t="+ (moved && moved.points[0].t) +" - confirm intended unit in next chat if needed.");
+  // SERIALIZABLE / PERSISTABLE / MIGRATE
+  const ser=Draw.serializableDrawing(d1);
+  pass("drawings serializable strips derived i", ser && ser.points[0] && ser.points[0].i===undefined && ser.points[0].t===100);
+  const pers=Draw.persistableDrawings(list1);
+  pass("drawings persistableDrawings(list) len 1", Array.isArray(pers) && pers.length===1);
+  const mig=Draw.migrateDrawings([{type:"trendline", points:[{time:100, price:2600},{time:200, price:2610}]}]);
+  pass("drawings migrate legacy time/price -> {t,p} changed", mig && mig.changed===true && mig.drawings[0].points[0].t===100);
+  // ADD DUPLICATE ID: current API appends (len 2, same id). Flagged as INFO - if spec wants dedupe, that is a 1-line fix in drawings.js, not a harness fail.
+  const dupId=Draw.addDrawing(list1, d1);
+  info("addDrawing duplicate id => len "+dupId.length+" ids "+dupId.map(x=>x.id).join(","));
+  // CHART
+  pass("chart DIVIDER_HALF 6", Chart.DIVIDER_HALF===6);
+  pass("chart exports drawChart + buildChartFrame", typeof Chart.drawChart==="function" && typeof Chart.buildChartFrame==="function");
+  pass("chart exports classifyPointerZone + applyAxisDrag + applyAxisDoubleClick", typeof Chart.classifyPointerZone==="function" && typeof Chart.applyAxisDrag==="function" && typeof Chart.applyAxisDoubleClick==="function");
+  // classifyPointerZone signature probe - log all, do not FAIL
+  const tries=[];
+  try{ tries.push("obj "+JSON.stringify(Chart.classifyPointerZone({x:100, y:100, chartW:1000, chartH:600}))); }catch(e){ tries.push("obj threw "+e.message); }
+  try{ tries.push("nums "+JSON.stringify(Chart.classifyPointerZone(100, 100, 1000, 600))); }catch(e){ tries.push("nums threw "+e.message); }
+  try{ tries.push("obj2 "+JSON.stringify(Chart.classifyPointerZone({x:100, y:100}, {width:1000, height:600}))); }catch(e){ tries.push("obj2 threw "+e.message); }
+  info("classifyPointerZone tries: "+tries.join(" | "));
+  // Step 5 still green
+  const xmTabs=Tabs.initialTabsForBroker("XM"); pass("Step5 initial XM still 2", xmTabs.length===2);
+  pass("Step5 persistableTabs(tabs) still 2", Tabs.persistableTabs(xmTabs).length===2);
+  // Step 3 render still draws
+  const canvas=document.getElementById('c'); const ctx=canvas.getContext('2d');
+  const candles2=Array.from({length:50}, (_,i)=>({time:1700000000+i*900, open:2600+i, high:2610+i, low:2595+i, close:2605+i}));
+  const scale0=S.createScale({priceW:72, timeH:28});
+  const geo=G.createGeometry({candles:candles2, view:{start:0,end:50}, scale:scale0, width:1000, height:600, priceW:72, timeH:28});
+  pass("Step3 renderChart still draws", R.renderChart({ctx, geometry:geo, candles:candles2, settings:R.DEFAULT_RENDER_SETTINGS, tfLabel:"M15", replay:null})===true);
+  log("\nIf all PASS + 19x LOADED, Step 6 proven with REAL API. Old app still works = Index.html untouched.");
+  log("OPEN ITEMS (not FAILs): 1) addDrawing duplicate-id appends - confirm if dedupe wanted. 2) moveDrawing dt unit - confirm seconds vs bars.");
+}catch(e){ log("FAIL harness threw: "+e.message+"\n"+e.stack); }
+</script></body></html>

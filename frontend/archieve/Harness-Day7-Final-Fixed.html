@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>ChartSee Step7 Harness RW1-2026-12-12 FIXED</title>
+<script type="importmap">
+{"imports": {
+  "geometry": "./src/chart/geometry.js?v=RW1-2026-12-12",
+  "scale": "./src/chart/scale.js?v=RW1-2026-12-12",
+  "coords": "./src/chart/coords.js?v=RW1-2026-12-12",
+  "render": "./src/chart/render.js?v=RW1-2026-12-12",
+  "crosshair": "./src/chart/crosshair.js?v=RW1-2026-12-12",
+  "store": "./src/state/store.js?v=RW1-2026-12-12",
+  "broker": "./src/state/broker.js?v=RW1-2026-12-12",
+  "persist": "./src/state/persist.js?v=RW1-2026-12-12",
+  "timeUtil": "./src/utils/time.js?v=RW1-2026-12-12",
+  "formatUtil": "./src/utils/format.js?v=RW1-2026-12-12",
+  "domUtil": "./src/utils/dom.js?v=RW1-2026-12-12",
+  "logUtil": "./src/utils/log.js?v=RW1-2026-12-12",
+  "apiMod": "./src/api/api.js?v=RW1-2026-12-12",
+  "dataMod": "./src/data/data.js?v=RW1-2026-12-12",
+  "liveMod": "./src/data/live.js?v=RW1-2026-12-12",
+  "tabsMod": "./src/tabs/tabs.js?v=RW1-2026-12-12",
+  "workspacesMod": "./src/tabs/workspaces.js?v=RW1-2026-12-12",
+  "chartMod": "./src/chart/chart.js?v=RW1-2026-12-12",
+  "drawingsMod": "./src/chart/drawings.js?v=RW1-2026-12-12",
+  "shellMod": "./src/shell/shell.js?v=RW1-2026-12-12",
+  "initMod": "./src/shell/init.js?v=RW1-2026-12-12"
+}}
+</script></head>
+<body style="background:#0B0E11;color:#E6E9EF;font-family:Inter,Arial,sans-serif;padding:20px">
+<h2>Step 7 Harness FIXED — RW1-2026-12-12 — expect 21x LOADED — TOTAL pass — web root = frontend/</h2>
+<canvas id="c" width="1000" height="600" style="border:1px solid #333;display:block"></canvas>
+<pre id="out" style="white-space:pre-wrap"></pre>
+<script type="module">
+import * as G from "geometry"; import * as S from "scale"; import * as C from "coords";
+import * as R from "render"; import * as X from "crosshair";
+import * as Store from "store"; import * as Broker from "broker"; import * as Persist from "persist";
+import * as T from "timeUtil"; import * as F from "formatUtil"; import * as D from "domUtil"; import * as L from "logUtil";
+import * as Api from "apiMod"; import * as Data from "dataMod"; import * as Live from "liveMod";
+import * as Tabs from "tabsMod"; import * as WS from "workspacesMod";
+import * as Chart from "chartMod"; import * as Draw from "drawingsMod";
+import * as Shell from "shellMod"; import * as Init from "initMod";
+const out=document.getElementById('out');
+let fails=0; let passes=0;
+const log=m=>{out.textContent+=m+"\n"; console.log(m);};
+const pass=(n,c)=>{ if(c){passes++; log("PASS "+n);} else {fails++; log("FAIL "+n);} };
+try{
+  log("shell: "+Object.keys(Shell).join(", "));
+  log("init: "+Object.keys(Init).join(", "));
+  const d1=Draw.createDrawing({type:"trendline", points:[{t:100, p:2600},{t:200, p:2610}]});
+  const l1=Draw.addDrawing([], d1);
+  pass("Patch-6A add duplicate dedupe", Draw.addDrawing(l1, d1).length===1);
+  const moved=Draw.moveDrawing(d1, {dt:5, dp:10});
+  pass("Patch-6A move dt seconds t 105", moved.points[0].t===105 && moved.points[0].p===2610);
+  const candles=Array.from({length:50}, (_,i)=>({time:1700000000+i*900, open:2600+i, high:2610+i, low:2595+i, close:2605+i}));
+  const geoC=G.createGeometry({candles, view:{start:0,end:50}, scale:{priceW:72, timeH:28, priceZoom:1, priceCenter:2600, pricePan:0, userZoomed:false, scaleMode:"normal"}, width:1000, height:600, priceW:72, timeH:28});
+  const mid=(geoC.minPrice+geoC.maxPrice)/2;
+  pass("Geometry center fix mid 2600", Math.abs(mid-2600)<0.01);
+  const geoN=G.createGeometry({candles, view:{start:0,end:50}, scale:{priceW:72, timeH:28, priceZoom:1, priceCenter:null, pricePan:0, userZoomed:false, scaleMode:"normal"}, width:1000, height:600, priceW:72, timeH:28});
+  pass("Geometry no-center still works", geoN && geoN.minPrice<geoN.maxPrice);
+  const sh0=Shell.createShellState({broker:"XM", symbol:"XAUUSD"});
+  pass("Shell create XM XAUUSD", sh0.broker==="XM" && sh0.symbol==="XAUUSD");
+  const shH=Shell.shellSwitchBroker(sh0, "HFM");
+  pass("Shell XM->HFM GOLD#", shH.broker==="HFM" && shH.symbol==="GOLD#");
+  const shX=Shell.shellSwitchBroker(shH, "XM");
+  pass("Shell HFM->XM XAUUSD", shX.symbol==="XAUUSD");
+  const dlg=Shell.shellOpenSymbolDialog(sh0);
+  pass("Shell symbol dialog open", dlg.symbolDialogOpen===true);
+  const withSearch=Shell.shellSetSymbolSearch(dlg, "EUR", "Forex");
+  pass("Shell symbol search set", withSearch.symbolSearchText==="EUR" && withSearch.symbolSearchCategory==="Forex");
+  const cleared=Shell.shellClearSymbolSearch(withSearch);
+  pass("Shell Clear resets text + All", cleared.symbolSearchText==="" && cleared.symbolSearchCategory==="All");
+  const wsOpen=Shell.shellOpenWorkspaces(sh0);
+  pass("Shell workspaces open", wsOpen.workspacesOpen===true);
+  const filtered=Shell.shellFilterWorkspaces([{name:"My WS"},{name:"Scalp"}], "scal");
+  pass("Shell workspaces search filters", filtered.length===1 && filtered[0].name==="Scalp");
+  const symFilt=Shell.shellFilterSymbols(["XAUUSD","EURUSD","GOLD#"], "GOLD", "All");
+  pass("Shell symbol filter GOLD", symFilt.length===1);
+  const hide=Shell.shellHideSeeLang(sh0);
+  pass("Shell SeeLang Hide -> rail", hide.seeLangPanel==="rail");
+  const close=Shell.shellCloseSeeLang(sh0);
+  pass("Shell SeeLang Close -> closed", close.seeLangPanel==="closed");
+  const esc=Shell.shellHandleEsc(sh0);
+  pass("Shell Esc -> rail", esc.seeLangPanel==="rail");
+  const show=Shell.shellShowSeeLang(close);
+  pass("Shell SeeLang Show -> open", show.seeLangPanel==="open");
+  const app=Init.createApp({broker:"XM", symbol:"XAUUSD"});
+  pass("Init createApp ready", app && app.ready===true && app.shell.broker==="XM");
+  const booted=Init.bootApp(null, {broker:"HFM"});
+  pass("Init bootApp HFM", booted && booted.shell.broker==="HFM");
+  pass("Step6 drawings duplicate +5 bars", Draw.duplicateDrawing(d1).points[0].t===4600);
+  pass("Step6 persistable", Draw.persistableDrawings(l1).length===1);
+  const xmTabs=Tabs.initialTabsForBroker("XM"); pass("Step5 initial XM 2", xmTabs.length===2);
+  const canvas=document.getElementById('c'); const ctx=canvas.getContext('2d');
+  const scale0=S.createScale({priceW:72, timeH:28});
+  const geo=G.createGeometry({candles, view:{start:0,end:50}, scale:scale0, width:1000, height:600, priceW:72, timeH:28});
+  pass("Step3 renderChart draws", R.renderChart({ctx, geometry:geo, candles, settings:R.DEFAULT_RENDER_SETTINGS, tfLabel:"M15", replay:null})===true);
+  log("\nTOTAL pass: "+passes+" fail: "+fails);
+  if(fails===0) log("TOTAL pass");
+}catch(e){ log("FAIL harness threw: "+e.message+"\n"+e.stack); }
+</script></body></html>

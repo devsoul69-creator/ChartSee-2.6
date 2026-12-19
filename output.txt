@@ -1,0 +1,31 @@
+ Volume in drive C has no label.
+ Volume Serial Number is 029F-F1D4
+
+ Directory of C:\ChartSee
+
+12/12/2026  12:33 PM    <DIR>          .
+06/12/2026  08:59 AM               333 .env
+06/12/2026  10:01 AM               155 .env.example.txt
+07/12/2026  09:21 AM    <DIR>          .github
+10/12/2026  12:00 AM               482 .gitignore
+12/12/2026  12:28 PM    <DIR>          .vs
+07/12/2026  07:19 PM    <DIR>          .vscode
+06/12/2026  05:32 PM    <DIR>          build
+11/12/2026  04:20 PM            10,494 ChartSee-Dev-Start-v2.5.bat
+12/12/2026  11:54 AM            12,392 ChartSee-Dev-Start-v2.6.bat
+11/12/2026  02:53 PM            44,055 ChartSee-README.docx
+11/12/2026  01:18 PM            23,393 ChartSee-README.md
+08/12/2026  12:38 PM             7,724 ChartSee_TickPush.mq5.txt
+12/12/2026  12:14 PM    <DIR>          data
+12/12/2026  12:28 PM    <DIR>          frontend
+06/12/2026  01:04 PM             1,819 generate-icons.py
+08/12/2026  04:11 PM    <DIR>          mq5
+12/12/2026  12:33 PM                 0 output.xt
+06/12/2026  09:45 PM             7,213 package-lock.json
+07/12/2026  07:11 PM               163 Package.json
+06/12/2026  07:43 AM               130 Requirements.txt
+11/12/2026  02:53 PM            14,650 ROADMAP.md
+11/12/2026  03:36 PM    <DIR>          server
+06/12/2026  05:07 PM    <DIR>          src-tauri
+              14 File(s)        123,003 bytes
+              10 Dir(s)  116,340,146,176 bytes free

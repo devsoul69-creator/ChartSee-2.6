@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>ChartSee Day1 Harness RW1-2026-12-12</title>
+<script type="importmap">
+{"imports": {
+  "geometry": "./src/chart/geometry.js?v=RW1-2026-12-12",
+  "scale": "./src/chart/scale.js?v=RW1-2026-12-12",
+  "coords": "./src/chart/coords.js?v=RW1-2026-12-12"
+}}
+</script></head>
+<body style="background:#0B0E11;color:#E6E9EF;font-family:Inter,Arial,sans-serif;padding:20px">
+<h2>Day 1 Harness — RW1-2026-12-12</h2>
+<pre id="out" style="white-space:pre-wrap"></pre>
+<script type="module">
+import * as G from "geometry";
+import * as S from "scale";
+import * as C from "coords";
+const out = document.getElementById('out');
+const log = (m) => { out.textContent += m + "\n"; console.log(m); };
+const pass = (name, cond) => log((cond ? "PASS " : "FAIL ") + name);
+try {
+  log("Exports geometry: " + Object.keys(G).join(", "));
+  log("Exports scale: " + Object.keys(S).join(", "));
+  log("Exports coords: " + Object.keys(C).join(", "));
+  // Dummy candles: 100 bars, close 2600..2700
+  const candles = Array.from({length:100}, (_,i)=>({time: 1700000000 + i*900, open:2600+i, high:2610+i, low:2595+i, close:2605+i}));
+  const scale0 = S.createScale ? S.createScale({priceW:72, timeH:28}) : {priceW:72, timeH:28};
+  const geo = G.createGeometry({candles, view:{start:0, end:100}, scale:scale0, width:1000, height:600, priceW:72, timeH:28});
+  pass("geometry returns lo/hi", geo && typeof geo.lo === "number" && typeof geo.hi === "number");
+  pass("chartW = 1000-72=928", geo.chartW === 928 || geo.width === 928 || JSON.stringify(geo).includes("928"));
+  pass("chartH = 600-28=572", geo.chartH === 572 || geo.height === 572 || JSON.stringify(geo).includes("572"));
+  // Heal rejected
+  if (S.healScale) {
+    const r = S.healScale(candles, scale0, "per-draw");
+    pass("heal per-draw rejected healed:false", r && r.healed === false);
+    const r2 = S.healScale(candles, scale0, "candles-loaded");
+    pass("heal candles-loaded allowed", r2 && typeof r2.healed === "boolean");
+  } else pass("healScale exists", false);
+  // Coords round-trip
+  if (C.indexToTime && C.timeToIndex) {
+    const t10 = C.indexToTime(10, candles, 900);
+    const i10 = C.timeToIndex(t10, candles, 900);
+    pass("time->index->time round-trip ~10 (got "+i10+")", Math.abs(i10-10) < 0.01);
+    pass("tfSeconds M15=900", C.tfSeconds("M15")===900 || C.tfSeconds("15")===900);
+  } else pass("coords fns exist", false);
+  // Purity: scale input unmutated
+  const before = JSON.stringify(scale0);
+  if (S.healScale) S.healScale(candles, scale0, "candles-loaded");
+  pass("scale input unmutated", JSON.stringify(scale0)===before);
+  log("\nIf all PASS + console shows 3x 'RW1-2026-12-12 LOADED', Day 1 is proven on disk.");
+} catch(e) {
+  log("FAIL harness threw: " + e.message + "\n" + e.stack);
+}
+</script></body></html>

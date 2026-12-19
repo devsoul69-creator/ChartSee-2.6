@@ -1,0 +1,376 @@
+# SMC Apex Core - Stage 1 - SeeLang unique - clean-room
+# @seelang=2
+# Behavior spec in own words, not a translation:
+#   Sweep = wick goes past last confirmed swing by sweep ATR, close comes back inside.
+#   Shift = close breaks past last confirmed swing with displacement, confirms new bias.
+#   FVG = gap between high 2 bars ago and low now, or low 2 bars ago and high now.
+#   OB = last opposite candle before the shift candle.
+#   PD = position of close inside last N-bar range, premium above middle, discount below.
+#   Plan = when sweep then shift happen inside arm window and a zone exists,
+#     entry is middle of zone, SL past sweep extreme, TP1 / TP2 by RR.
+# Rules: confirmed bars only, one signal per swing, caps on drawings, no future bar read.
+script "SMC Apex Core" on chart
+showSweep = input_bool("Show Sweep", True)
+showShift = input_bool("Show Shift", True)
+showStruct = input_bool("Show Structure", True)
+showEQ = input_bool("Show EQH EQL", True)
+showFVG = input_bool("Show FVG", True)
+showOB = input_bool("Show OB", True)
+showPlan = input_bool("Show Plan", True)
+pivotLen = input_int("Pivot Len", 5, 2, 20)
+armWindow = input_int("Arm Window", 20, 3, 60)
+sweepATR = input_float("Sweep ATR", 0.25, 0.0, 2.0)
+dispATR = input_float("Displacement ATR", 0.15, 0.0, 2.0)
+eqATR = input_float("EQ Tolerance ATR", 0.15, 0.0, 1.0)
+pdLen = input_int("PD Range", 100, 20, 300)
+minGapATR = input_float("Min FVG Gap ATR", 0.2, 0.0, 2.0)
+slBufATR = input_float("SL Buffer ATR", 0.25, 0.0, 2.0)
+tp1RR = input_float("TP1 RR", 1.5, 0.5, 5.0)
+tp2RR = input_float("TP2 RR", 3.0, 0.5, 8.0)
+useHTF = input_bool("Use HTF Filter", False)
+htfTF = input_timeframe("HTF", "H1")
+bullCol = input_color("Bull", "#089981")
+bearCol = input_color("Bear", "#f23645")
+sweepCol = input_color("Sweep", "#7e57c2")
+shiftCol = input_color("Shift", "#2962ff")
+fvgBullCol = input_color("FVG Bull", "#089981")
+fvgBearCol = input_color("FVG Bear", "#f23645")
+obBullCol = input_color("OB Bull", "#089981")
+obBearCol = input_color("OB Bear", "#f23645")
+atrSeries = atr(14)
+swHighs = swingHigh(high, pivotLen, pivotLen)
+swLows = swingLow(low, pivotLen, pivotLen)
+htfClose = security(htfTF, "close")
+n = len(close)
+lastHighPrice = []
+lastHighIdx = []
+lastLowPrice = []
+lastLowIdx = []
+for i in range(0, n):
+    hp = None
+    hi = -1
+    for s in swHighs:
+        if s["index"] < i:
+            hp = s["price"]
+            hi = s["index"]
+        else:
+            break
+    lp = None
+    li = -1
+    for s in swLows:
+        if s["index"] < i:
+            lp = s["price"]
+            li = s["index"]
+        else:
+            break
+    lastHighPrice.append(hp)
+    lastHighIdx.append(hi)
+    lastLowPrice.append(lp)
+    lastLowIdx.append(li)
+bias = 0
+emittedHigh = []
+emittedLow = []
+emittedSweepHigh = []
+emittedSweepLow = []
+lastSweepLowIdx = -1
+lastSweepLowPrice = None
+lastSweepHighIdx = -1
+lastSweepHighPrice = None
+lastShiftIdx = -1
+lastShiftDir = 0
+lastScore = 0
+lastGrade = "-"
+lastEntry = None
+lastSL = None
+lastTP1 = None
+lastTP2 = None
+lastZoneTop = None
+lastZoneBottom = None
+lastZoneKind = ""
+plans = []
+sweepCount = 0
+shiftCount = 0
+structCount = 0
+eqCount = 0
+for i in range(0, last_confirmed_index + 1):
+    hp = lastHighPrice[i]
+    hi = lastHighIdx[i]
+    lp = lastLowPrice[i]
+    li = lastLowIdx[i]
+    htfOkBull = True
+    htfOkBear = True
+    if useHTF:
+        if i >= 5:
+            if htfClose[i] <= htfClose[i - 5]:
+                htfOkBull = False
+            if htfClose[i] >= htfClose[i - 5]:
+                htfOkBear = False
+    if hp is not None:
+        if hi not in emittedSweepHigh:
+            if hi not in emittedHigh:
+                thr = atrSeries[i] * sweepATR
+                if high[i] > hp + thr and close[i] <= hp:
+                    if showSweep and sweepCount < 80:
+                        label_new(i, high[i], "SWEEP H", color=sweepCol)
+                        sweepCount = sweepCount + 1
+                    emittedSweepHigh.append(hi)
+                    lastSweepHighIdx = i
+                    lastSweepHighPrice = high[i]
+        if hi not in emittedHigh:
+            if displacement_ok(close[i], hp, atrSeries, i, dispATR, "up"):
+                if htfOkBull:
+                    isChoch = False
+                    if bias == -1:
+                        isChoch = True
+                    txt = "BOS"
+                    if isChoch:
+                        txt = "SHIFT"
+                    if showShift and shiftCount < 80:
+                        label_new(i, close[i], txt, color=shiftCol)
+                        line_new(hi, hp, i, hp, color=shiftCol)
+                        shiftCount = shiftCount + 1
+                    emittedHigh.append(hi)
+                    bias = 1
+                    lastShiftIdx = i
+                    lastShiftDir = 1
+                    if lastSweepLowIdx >= 0 and i - lastSweepLowIdx <= armWindow:
+                        lastScore = 70
+                    else:
+                        lastScore = 50
+                    if isChoch:
+                        lastScore = lastScore + 10
+                    if lastScore >= 80:
+                        lastGrade = "A+"
+                    else:
+                        if lastScore >= 60:
+                            lastGrade = "B+"
+                        else:
+                            lastGrade = "C"
+    if lp is not None:
+        if li not in emittedSweepLow:
+            if li not in emittedLow:
+                thr2 = atrSeries[i] * sweepATR
+                if low[i] < lp - thr2 and close[i] >= lp:
+                    if showSweep and sweepCount < 80:
+                        label_new(i, low[i], "SWEEP L", color=sweepCol)
+                        sweepCount = sweepCount + 1
+                    emittedSweepLow.append(li)
+                    lastSweepLowIdx = i
+                    lastSweepLowPrice = low[i]
+        if li not in emittedLow:
+            if displacement_ok(close[i], lp, atrSeries, i, dispATR, "down"):
+                if htfOkBear:
+                    isChoch2 = False
+                    if bias == 1:
+                        isChoch2 = True
+                    txt2 = "BOS"
+                    if isChoch2:
+                        txt2 = "SHIFT"
+                    if showShift and shiftCount < 80:
+                        label_new(i, close[i], txt2, color=shiftCol)
+                        line_new(li, lp, i, lp, color=shiftCol)
+                        shiftCount = shiftCount + 1
+                    emittedLow.append(li)
+                    bias = -1
+                    lastShiftIdx = i
+                    lastShiftDir = -1
+                    if lastSweepHighIdx >= 0 and i - lastSweepHighIdx <= armWindow:
+                        lastScore = 70
+                    else:
+                        lastScore = 50
+                    if isChoch2:
+                        lastScore = lastScore + 10
+                    if lastScore >= 80:
+                        lastGrade = "A+"
+                    else:
+                        if lastScore >= 60:
+                            lastGrade = "B+"
+                        else:
+                            lastGrade = "C"
+    if showStruct and structCount < 80:
+        if len(swHighs) >= 2:
+            prevH = None
+            curH = None
+            for s in swHighs:
+                if s["index"] == i:
+                    curH = s["price"]
+                if s["index"] < i:
+                    prevH = s["price"]
+            if curH is not None and prevH is not None:
+                if curH > prevH:
+                    label_new(i, curH, "HH", color=bullCol)
+                    structCount = structCount + 1
+                else:
+                    if curH < prevH:
+                        label_new(i, curH, "LH", color=bearCol)
+                        structCount = structCount + 1
+        if len(swLows) >= 2:
+            prevL = None
+            curL = None
+            for s in swLows:
+                if s["index"] == i:
+                    curL = s["price"]
+                if s["index"] < i:
+                    prevL = s["price"]
+            if curL is not None and prevL is not None:
+                if curL > prevL:
+                    label_new(i, curL, "HL", color=bullCol)
+                    structCount = structCount + 1
+                else:
+                    if curL < prevL:
+                        label_new(i, curL, "LL", color=bearCol)
+                        structCount = structCount + 1
+    if showEQ and eqCount < 80:
+        if len(swHighs) >= 2:
+            h1 = None
+            h2 = None
+            for s in swHighs:
+                if s["index"] <= i:
+                    h2 = h1
+                    h1 = s["price"]
+            if h1 is not None and h2 is not None:
+                if abs(h1 - h2) <= atrSeries[i] * eqATR:
+                    label_new(i, h1, "EQH", color=sweepCol)
+                    eqCount = eqCount + 1
+        if len(swLows) >= 2:
+            l1 = None
+            l2 = None
+            for s in swLows:
+                if s["index"] <= i:
+                    l2 = l1
+                    l1 = s["price"]
+            if l1 is not None and l2 is not None:
+                if abs(l1 - l2) <= atrSeries[i] * eqATR:
+                    label_new(i, l1, "EQL", color=sweepCol)
+                    eqCount = eqCount + 1
+fvgList = []
+if showFVG:
+    for i in range(2, last_confirmed_index + 1):
+        if low[i] > high[i - 2]:
+            gap = low[i] - high[i - 2]
+            if gap >= minGapATR * atrSeries[i]:
+                fvgList.append({"kind": "bull", "left": i - 2, "top": low[i], "bottom": high[i - 2], "gapIdx": i})
+        if high[i] < low[i - 2]:
+            gap2 = low[i - 2] - high[i]
+            if gap2 >= minGapATR * atrSeries[i]:
+                fvgList.append({"kind": "bear", "left": i - 2, "top": low[i - 2], "bottom": high[i], "gapIdx": i})
+    unmit = []
+    for c in fvgList:
+        mit = False
+        for j in range(c["gapIdx"] + 1, last_confirmed_index + 1):
+            if c["kind"] == "bull":
+                if low[j] <= c["top"]:
+                    mit = True
+                    break
+            else:
+                if high[j] >= c["bottom"]:
+                    mit = True
+                    break
+        if not mit:
+            c["right"] = last_confirmed_index
+            unmit.append(c)
+    if len(unmit) > 30:
+        unmit = unmit[len(unmit) - 30:]
+    for k in range(0, len(unmit)):
+        c = unmit[k]
+        col = fvgBullCol
+        txt = ""
+        if c["kind"] == "bear":
+            col = fvgBearCol
+        if k >= len(unmit) - 5:
+            if c["kind"] == "bull":
+                txt = "FVG+"
+            else:
+                txt = "FVG-"
+        box_new(left=c["left"], top=c["top"], right=c["right"], bottom=c["bottom"], color=col, bgcolor=col, text=txt)
+    if len(unmit) > 0:
+        lastZoneTop = unmit[len(unmit) - 1]["top"]
+        lastZoneBottom = unmit[len(unmit) - 1]["bottom"]
+        lastZoneKind = unmit[len(unmit) - 1]["kind"]
+obList = []
+if showOB and lastShiftIdx >= 2:
+    if lastShiftDir == 1:
+        for j in range(lastShiftIdx - 1, 0, -1):
+            if open[j] > close[j]:
+                obList.append({"top": high[j], "bottom": low[j], "left": j, "kind": "bull"})
+                break
+    if lastShiftDir == -1:
+        for j in range(lastShiftIdx - 1, 0, -1):
+            if open[j] < close[j]:
+                obList.append({"top": high[j], "bottom": low[j], "left": j, "kind": "bear"})
+                break
+    for o in obList:
+        col2 = obBullCol
+        if o["kind"] == "bear":
+            col2 = obBearCol
+        box_new(left=o["left"], top=o["top"], right=last_confirmed_index, bottom=o["bottom"], color=col2, bgcolor=col2, text="OB")
+        if lastZoneKind == "":
+            lastZoneTop = o["top"]
+            lastZoneBottom = o["bottom"]
+            lastZoneKind = o["kind"]
+if showPlan and lastShiftIdx >= 0 and lastZoneTop is not None and lastZoneBottom is not None:
+    entry = (lastZoneTop + lastZoneBottom) / 2.0
+    risk = 0.0
+    sl = None
+    tp1 = None
+    tp2 = None
+    if lastShiftDir == 1:
+        sl = lastZoneBottom - atrSeries[last_confirmed_index] * slBufATR
+        if lastSweepLowPrice is not None:
+            if lastSweepLowPrice < sl:
+                sl = lastSweepLowPrice - atrSeries[last_confirmed_index] * slBufATR
+        risk = entry - sl
+        if risk > 0:
+            tp1 = entry + risk * tp1RR
+            tp2 = entry + risk * tp2RR
+    else:
+        if lastShiftDir == -1:
+            sl = lastZoneTop + atrSeries[last_confirmed_index] * slBufATR
+            if lastSweepHighPrice is not None:
+                if lastSweepHighPrice > sl:
+                    sl = lastSweepHighPrice + atrSeries[last_confirmed_index] * slBufATR
+            risk = sl - entry
+            if risk > 0:
+                tp1 = entry - risk * tp1RR
+                tp2 = entry - risk * tp2RR
+    if risk > 0 and sl is not None and tp1 is not None and tp2 is not None:
+        lastEntry = entry
+        lastSL = sl
+        lastTP1 = tp1
+        lastTP2 = tp2
+        line_new(lastShiftIdx, entry, last_confirmed_index, entry, color=shiftCol)
+        line_new(lastShiftIdx, sl, last_confirmed_index, sl, color=bearCol)
+        line_new(lastShiftIdx, tp1, last_confirmed_index, tp1, color=bullCol)
+        line_new(lastShiftIdx, tp2, last_confirmed_index, tp2, color=bullCol)
+        label_new(last_confirmed_index, entry, "PLAN", color=shiftCol)
+        plans.append({"entry": entry, "sl": sl, "tp1": tp1, "tp2": tp2, "dir": lastShiftDir, "score": lastScore, "grade": lastGrade})
+pdHigh = None
+pdLow = None
+pdPos = "-"
+if pdLen > 0 and n >= pdLen:
+    hiArr = []
+    loArr = []
+    for i in range(n - pdLen, n):
+        hiArr.append(high[i])
+        loArr.append(low[i])
+    pdHigh = max(hiArr)
+    pdLow = min(loArr)
+    mid = (pdHigh + pdLow) / 2.0
+    if close[n - 1] > mid:
+        pdPos = "Premium"
+    else:
+        pdPos = "Discount"
+if not apex_mode:
+    dash = table_new(pos="top_right", cols=2, rows=6)
+    table_cell(dash, 0, 0, "Signal", text_color="#ffffff")
+    table_cell(dash, 1, 0, "SHIFT" if lastShiftIdx >= 0 else "-", text_color="#ffffff")
+    table_cell(dash, 0, 1, "Dir", text_color="#ffffff")
+    table_cell(dash, 1, 1, "BUY" if lastShiftDir == 1 else ("SELL" if lastShiftDir == -1 else "-"), text_color="#ffffff")
+    table_cell(dash, 0, 2, "Score", text_color="#ffffff")
+    table_cell(dash, 1, 2, str_tostring(lastScore, "0"), text_color="#ffffff")
+    table_cell(dash, 0, 3, "Grade", text_color="#ffffff")
+    table_cell(dash, 1, 3, lastGrade, text_color="#ffffff")
+    table_cell(dash, 0, 4, "Entry", text_color="#ffffff")
+    table_cell(dash, 1, 4, str_tostring(lastEntry, "0.00") if lastEntry is not None else "-", text_color="#ffffff")
+    table_cell(dash, 0, 5, "PD", text_color="#ffffff")
+    table_cell(dash, 1, 5, pdPos, text_color="#ffffff")

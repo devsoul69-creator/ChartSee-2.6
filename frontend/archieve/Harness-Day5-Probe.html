@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>ChartSee Step5 Probe persistable RW1-2026-12-12</title>
+<script type="importmap">
+{"imports": {
+  "tabsMod": "./src/tabs/tabs.js?v=RW1-2026-12-12",
+  "workspacesMod": "./src/tabs/workspaces.js?v=RW1-2026-12-12"
+}}
+</script></head>
+<body style="background:#0B0E11;color:#E6E9EF;font-family:Inter,Arial,sans-serif;padding:20px">
+<h2>Step 5 Probe — persistableTabs — RW1-2026-12-12</h2>
+<pre id="out" style="white-space:pre-wrap"></pre>
+<script type="module">
+import * as Tabs from "tabsMod"; import * as WS from "workspacesMod";
+const out=document.getElementById('out');
+const log=m=>{out.textContent+=m+"\n"; console.log(m);};
+const unwrap=(res)=> res && res.state ? res.state : res;
+const tryCall=(label, fn)=>{ try{ const r=fn(); log(label+" => "+JSON.stringify(r)); }catch(e){ log(label+" THREW: "+e.message); } };
+try{
+  let base={broker:"XM", symbol:"XAUUSD", timeframe:"M15", brokers:{XM:{tabs: Array()}, HFM:{tabs: Array()}}};
+  base=unwrap(Tabs.ensureInitialTabs(base,"XM"));
+  base=unwrap(Tabs.openNewTabPage(base,"XM"));
+  const tabs=base.brokers.XM.tabs;
+  log("tabs in state: "+JSON.stringify(tabs.map(t=>({id:t.id, kind:t.kind, symbol:t.symbol, view:t.view, candlesLen:(t.candles||[]).length}))));
+  log("--- serializableTab on single tab ---");
+  tryCall("serializableTab(tabs[0])", ()=>Tabs.serializableTab(tabs[0]));
+  tryCall("serializableTab(tabs[2] landing)", ()=>Tabs.serializableTab(tabs[2]));
+  // with a real view + candles
+  const withView=JSON.parse(JSON.stringify(tabs[0])); withView.view={start:0,end:50}; withView.candles=[{time:100, open:1, high:1, low:1, close:1}];
+  tryCall("serializableTab(withView+candles)", ()=>Tabs.serializableTab(withView));
+  log("--- getChartTabs ---");
+  tryCall("getChartTabs(state,XM)", ()=>Tabs.getChartTabs(base,"XM"));
+  tryCall("getChartTabs(tabs)", ()=>Tabs.getChartTabs(tabs));
+  log("--- persistableTabs all signatures ---");
+  tryCall("persistableTabs(state,XM)", ()=>Tabs.persistableTabs(base,"XM"));
+  tryCall("persistableTabs(state)", ()=>Tabs.persistableTabs(base));
+  tryCall("persistableTabs(tabs)", ()=>Tabs.persistableTabs(tabs));
+  tryCall("persistableTabs(tabs,XM)", ()=>Tabs.persistableTabs(tabs,"XM"));
+  tryCall("persistableTabs(brokers.XM)", ()=>Tabs.persistableTabs(base.brokers.XM));
+  tryCall("persistableTabs(brokers.XM.tabs)", ()=>Tabs.persistableTabs(base.brokers.XM.tabs));
+  tryCall("persistableTabs({tabs})", ()=>Tabs.persistableTabs({tabs}));
+  log("--- isChartTab / isNewTab on each ---");
+  tabs.forEach((t,i)=> log("tab "+i+" isChart="+Tabs.isChartTab(t)+" isNew="+Tabs.isNewTab(t)+" kind="+t.kind));
+  log("--- withView state persistable ---");
+  const withViewState=JSON.parse(JSON.stringify(base)); withViewState.brokers.XM.tabs[0].view={start:0,end:50}; withViewState.brokers.XM.tabs[0].candles=[{time:100}];
+  tryCall("persistableTabs(withViewState,XM)", ()=>Tabs.persistableTabs(withViewState,"XM"));
+  tryCall("persistableTabs(withViewState tabs)", ()=>Tabs.persistableTabs(withViewState.brokers.XM.tabs));
+  log("\nREAD THIS: if serializableTab(tabs[0]) is null / undefined, the bug is in tabs.js (it rejects initial tabs with view 0,0). If one signature above returns 2 chart tabs, that signature is the correct one and the harness was still calling it wrong.");
+}catch(e){ log("FAIL probe threw: "+e.message+"\n"+e.stack); }
+</script></body></html>

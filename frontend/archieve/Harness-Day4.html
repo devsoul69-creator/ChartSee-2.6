@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>ChartSee Step4 Harness FIXED2 RW1-2026-12-12</title>
+<script type="importmap">
+{"imports": {
+  "geometry": "./src/chart/geometry.js?v=RW1-2026-12-12",
+  "scale": "./src/chart/scale.js?v=RW1-2026-12-12",
+  "coords": "./src/chart/coords.js?v=RW1-2026-12-12",
+  "render": "./src/chart/render.js?v=RW1-2026-12-12",
+  "crosshair": "./src/chart/crosshair.js?v=RW1-2026-12-12",
+  "store": "./src/state/store.js?v=RW1-2026-12-12",
+  "broker": "./src/state/broker.js?v=RW1-2026-12-12",
+  "persist": "./src/state/persist.js?v=RW1-2026-12-12",
+  "timeUtil": "./src/utils/time.js?v=RW1-2026-12-12",
+  "formatUtil": "./src/utils/format.js?v=RW1-2026-12-12",
+  "domUtil": "./src/utils/dom.js?v=RW1-2026-12-12",
+  "logUtil": "./src/utils/log.js?v=RW1-2026-12-12",
+  "apiMod": "./src/api/api.js?v=RW1-2026-12-12",
+  "dataMod": "./src/data/data.js?v=RW1-2026-12-12",
+  "liveMod": "./src/data/live.js?v=RW1-2026-12-12"
+}}
+</script></head>
+<body style="background:#0B0E11;color:#E6E9EF;font-family:Inter,Arial,sans-serif;padding:20px">
+<h2>Step 4 Harness FIXED2 — RW1-2026-12-12 — expect 15x LOADED</h2>
+<canvas id="c" width="1000" height="600" style="border:1px solid #333;display:block"></canvas>
+<pre id="out" style="white-space:pre-wrap"></pre>
+<script type="module">
+import * as G from "geometry"; import * as S from "scale"; import * as C from "coords";
+import * as R from "render"; import * as X from "crosshair";
+import * as Store from "store"; import * as Broker from "broker"; import * as Persist from "persist";
+import * as T from "timeUtil"; import * as F from "formatUtil"; import * as D from "domUtil"; import * as L from "logUtil";
+import * as Api from "apiMod"; import * as Data from "dataMod"; import * as Live from "liveMod";
+const out=document.getElementById('out');
+const log=m=>{out.textContent+=m+"\n"; console.log(m);};
+const pass=(n,c)=>log((c?"PASS ":"FAIL ")+n);
+const safe=(name,fn)=>{ try{ const r=fn(); if(r && typeof r.then==="function") return r.catch(e=>log("FAIL "+name+" threw: "+e.message)); }catch(e){ log("FAIL "+name+" threw: "+e.message); } };
+// Helper: upsertTick returns {candles, isNewBar, updated, ignored} in real code, NOT a bare array. Accept both.
+const getCandles = (res)=> Array.isArray(res) ? res : (res && res.candles ? res.candles : null);
+const CANDLE = (time, close)=>({time, open:close-5, high:close+5, low:close-10, close});
+try{
+  log("api: "+Object.keys(Api).join(", "));
+  log("data: "+Object.keys(Data).join(", "));
+  log("live: "+Object.keys(Live).join(", "));
+  // API quick
+  safe("api", async ()=>{
+    const fakeFetch = async () => ({ok:true, status:200, json: async () => ({ok:true, data:{hi:1}})});
+    const api = Api.createApi({base:"http://127.0.0.1:8000/", token:"tok123", fetchImpl: fakeFetch});
+    pass("api getToken tok123", api.getToken()==="tok123");
+    pass("api health ok:true", (await api.health()).ok===true);
+  });
+  // DATA
+  safe("data normalize/merge/upsert", ()=>{
+    const raw=[CANDLE(300,3), CANDLE(100,1), CANDLE(100,1), CANDLE(200,2)];
+    const norm=Data.normalizeCandles(raw);
+    pass("normalize sorts+dedupes", norm.length===3 && norm[0].time===100);
+    pass("merge empty keeps old", Data.mergeCandles([CANDLE(100,1)], []).length===1);
+    const old=[CANDLE(100,1)]; const before=JSON.stringify(old);
+    const nxt=Data.upsertCandle(old, CANDLE(200,2));
+    pass("upsertCandle pure + adds", JSON.stringify(old)===before && nxt.length===2);
+  });
+  safe("data counts/variants/load", async ()=>{
+    pass("count M15 5000", Data.countForTf(900)===5000);
+    pass("count H1 1250", Data.countForTf(3600)===1250);
+    pass("count D1 500", Data.countForTf(86400)===500);
+    const v=Data.brokerVariants("XAUUSD");
+    pass("variants includes GOLD#", JSON.stringify(v).includes("GOLD#"));
+    let calls=0;
+    const fakeApi={ candles: async ()=>{ calls++; if(calls===1) return {ok:true, data: Array()}; return {ok:true, data: Array.of(CANDLE(100,1))}; } };
+    const r=await Data.loadCandles(fakeApi, {symbol:"XAUUSD", timeframe:"M15", accountId:"1", tfSecondsValue:900, count:100});
+    pass("loadCandles retry", r && r.candles && r.candles.length===1);
+  });
+  // LIVE - calibrate: tick times in this codebase are SECONDS (candle time 1699999200), now is MS. Try seconds form first.
+  safe("live calibrate seconds-form", ()=>{
+    const nowMs=Date.now();
+    const tickSec=Math.floor(nowMs/1000)+1; // 1 sec ahead, in seconds
+    const off1=Live.calibrateServerOffset(tickSec, nowMs);
+    log("calibrate(tickSec, nowMs) = "+off1);
+    const off2=Live.calibrateServerOffset({time: tickSec}, nowMs);
+    log("calibrate({time:tickSec}, nowMs) = "+off2);
+    const off3=Live.calibrateServerOffset(nowMs+1000, nowMs);
+    log("calibrate(nowMs+1000, nowMs) = "+off3);
+    const good=[off1,off2,off3].find(v=>typeof v==="number" && Math.abs(v-1000)<200);
+    pass("calibrate ~1000 in one accepted form (sec tick)", good!==undefined);
+    pass("calibrate out-of-range -> null", Live.calibrateServerOffset(Math.floor(nowMs/1000)+100*3600, nowMs)===null || Live.calibrateServerOffset({time: Math.floor(nowMs/1000)+100*3600}, nowMs)===null);
+  });
+  const BASE=1699999200;
+  safe("live bucket", ()=>{
+    pass("bucket aligns", Live.bucketForTick(BASE+100, 900)===BASE);
+  });
+  safe("live upsertTick wrapper shape", ()=>{
+    const candles=[CANDLE(BASE, 2605)];
+    const before=JSON.stringify(candles);
+    const res=Live.upsertTick(candles, {time:BASE+100, bid:2608, symbol:"XAUUSD"}, 900);
+    log("upsertTick result: "+JSON.stringify(res));
+    const arr=getCandles(res);
+    pass("upsertTick pure", JSON.stringify(candles)===before);
+    pass("upsertTick same-bar close 2608 via .candles", arr && arr.length===1 && arr[0].close===2608);
+    pass("upsertTick flags updated true, isNewBar false", res && res.updated===true && res.isNewBar===false);
+    const staleRes=Live.upsertTick(candles, {time:BASE-10000, bid:1, symbol:"XAUUSD"}, 900);
+    log("stale result: "+JSON.stringify(staleRes));
+    const staleArr=getCandles(staleRes);
+    pass("stale ignored flag true + close unchanged", staleRes && staleRes.ignored===true && staleArr && staleArr[0].close===2605);
+    // D1: must NOT create a new bar - candles length must stay 1, whatever the update rule
+    const d1Res=Live.upsertTick(candles, {time:BASE+90000, bid:2700, symbol:"XAUUSD"}, 86400);
+    const d1Arr=getCandles(d1Res);
+    log("D1 result: "+JSON.stringify(d1Res));
+    pass("D1 no new bar (candles len 1)", d1Arr && d1Arr.length===1);
+  });
+  safe("live wsUrl + createLive", ()=>{
+    pass("http->ws", String(Live.buildWsUrl("http://127.0.0.1:8000", ["XAUUSD"], "1", "tok")).startsWith("ws://"));
+    pass("https->wss", String(Live.buildWsUrl("https://example.com", ["XAUUSD"], "1", "")).startsWith("wss://"));
+    class FakeWS{ constructor(u){ this.url=u; this.readyState=1; setTimeout(()=>this.onopen&&this.onopen(),0);} send(m){} close(){ this.readyState=3; } }
+    const lv=Live.createLive({api:{}, base:"http://127.0.0.1:8000", token:"", accountId:"1", symbols:["XAUUSD"], getActiveSymbol:()=>"XAUUSD", isReplayMode:()=>false, getTfSeconds:()=>900, onTick:()=>{}, onStatus:()=>{}, WebSocketImpl: FakeWS, nowImpl:()=>Date.now(), timerImpls:{setTimeout, clearTimeout, setInterval, clearInterval}});
+    pass("createLive connect/disconnect", lv && typeof lv.connect==="function");
+    if(lv.disconnect) lv.disconnect();
+  });
+  safe("integration", async ()=>{
+    const fakeApi={ candles: async ()=>({ok:true, data: Array.of(CANDLE(BASE,2605))}) };
+    const r=await Data.loadCandles(fakeApi, {symbol:"XAUUSD", timeframe:"M15", accountId:"1", tfSecondsValue:900, count:10});
+    const res=Live.upsertTick(r.candles, {time:BASE+10, bid:2607, symbol:"XAUUSD"}, 900);
+    const arr=getCandles(res);
+    pass("integration upsert close 2607", arr && arr[0].close===2607);
+  });
+  if(typeof R.renderChart==="function"){
+    const canvas=document.getElementById('c'); const ctx=canvas.getContext('2d');
+    const candles2=Array.from({length:50}, (_,i)=>CANDLE(1700000000+i*900, 2605+i));
+    const scale0=S.createScale({priceW:72, timeH:28});
+    const geo=G.createGeometry({candles:candles2, view:{start:0,end:50}, scale:scale0, width:1000, height:600, priceW:72, timeH:28});
+    pass("Step3 renderChart still draws", R.renderChart({ctx, geometry:geo, candles:candles2, settings:R.DEFAULT_RENDER_SETTINGS, tfLabel:"M15", replay:null})===true);
+  }
+  log("\nIf all PASS + 15x LOADED, Step 4 proven. Old app still works = Index.html untouched.");
+}catch(e){ log("FAIL harness threw: "+e.message+"\n"+e.stack); }
+</script></body></html>

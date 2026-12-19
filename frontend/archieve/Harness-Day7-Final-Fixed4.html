@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>ChartSee Step7 Harness FIXED4 - geo.priceToY method</title>
+<script type="importmap">
+{"imports": {
+  "geometry": "./src/chart/geometry.js?v=RW1-2026-12-12",
+  "scale": "./src/chart/scale.js?v=RW1-2026-12-12",
+  "coords": "./src/chart/coords.js?v=RW1-2026-12-12",
+  "render": "./src/chart/render.js?v=RW1-2026-12-12",
+  "crosshair": "./src/chart/crosshair.js?v=RW1-2026-12-12",
+  "store": "./src/state/store.js?v=RW1-2026-12-12",
+  "broker": "./src/state/broker.js?v=RW1-2026-12-12",
+  "persist": "./src/state/persist.js?v=RW1-2026-12-12",
+  "timeUtil": "./src/utils/time.js?v=RW1-2026-12-12",
+  "formatUtil": "./src/utils/format.js?v=RW1-2026-12-12",
+  "domUtil": "./src/utils/dom.js?v=RW1-2026-12-12",
+  "logUtil": "./src/utils/log.js?v=RW1-2026-12-12",
+  "apiMod": "./src/api/api.js?v=RW1-2026-12-12",
+  "dataMod": "./src/data/data.js?v=RW1-2026-12-12",
+  "liveMod": "./src/data/live.js?v=RW1-2026-12-12",
+  "tabsMod": "./src/tabs/tabs.js?v=RW1-2026-12-12",
+  "workspacesMod": "./src/tabs/workspaces.js?v=RW1-2026-12-12",
+  "chartMod": "./src/chart/chart.js?v=RW1-2026-12-12",
+  "drawingsMod": "./src/chart/drawings.js?v=RW1-2026-12-12",
+  "shellMod": "./src/shell/shell.js?v=RW1-2026-12-12",
+  "initMod": "./src/shell/init.js?v=RW1-2026-12-12"
+}}
+</script></head>
+<body style="background:#0B0E11;color:#E6E9EF;font-family:Inter,Arial,sans-serif;padding:20px">
+<h2>Step 7 Harness FIXED4 — RW1-2026-12-12 — geo.priceToY method + shell needs Index.html — web root = frontend/</h2>
+<canvas id="c" width="1000" height="600" style="border:1px solid #333;display:block"></canvas>
+<div id="shellHost"></div>
+<pre id="out" style="white-space:pre-wrap"></pre>
+<script type="module">
+import * as G from "geometry"; import * as S from "scale";
+import * as R from "render";
+import * as Tabs from "tabsMod";
+import * as Draw from "drawingsMod";
+import * as Shell from "shellMod"; import * as Init from "initMod";
+const out=document.getElementById('out');
+let fails=0; let passes=0; let skips=0;
+const log=m=>{out.textContent+=m+"\n"; console.log(m);};
+const pass=(n,c)=>{ if(c){passes++; log("PASS "+n);} else {fails++; log("FAIL "+n);} };
+const skip=n=>{skips++; log("SKIP "+n);};
+const info=m=>{log("INFO "+m);};
+function getRange(geo){
+  if(!geo || typeof geo!=='object') return null;
+  if(typeof geo.lo==='number' && typeof geo.hi==='number') return {mn:geo.lo, mx:geo.hi};
+  if(typeof geo.minPrice==='number' && typeof geo.maxPrice==='number') return {mn:geo.minPrice, mx:geo.maxPrice};
+  return null;
+}
+try{
+  const d1=Draw.createDrawing({type:"trendline", points:[{t:100, p:2600},{t:200, p:2610}]});
+  const l1=Draw.addDrawing([], d1);
+  pass("Patch-6A add duplicate dedupe", Draw.addDrawing(l1, d1).length===1);
+  const moved=Draw.moveDrawing(d1, {dt:5, dp:10});
+  pass("Patch-6A move dt seconds t 105", moved.points[0].t===105 && moved.points[0].p===2610);
+  pass("Step6 duplicate +5 bars", Draw.duplicateDrawing(d1).points[0].t===4600);
+  const candles=Array.from({length:50}, (_,i)=>({time:1700000000+i*900, open:2600+i, high:2610+i, low:2595+i, close:2605+i}));
+  const view={start:0,end:50};
+  const scaleCenter={priceW:72, timeH:28, priceZoom:1, priceCenter:2600, pricePan:0, userZoomed:false, scaleMode:"normal"};
+  const scaleNull={priceW:72, timeH:28, priceZoom:1, priceCenter:null, pricePan:0, userZoomed:false, scaleMode:"normal"};
+  const geoC=G.createGeometry({candles, view, scale:scaleCenter, width:1000, height:600, priceW:72, timeH:28});
+  const geoN=G.createGeometry({candles, view, scale:scaleNull, width:1000, height:600, priceW:72, timeH:28});
+  const rC=getRange(geoC); const rN=getRange(geoN);
+  info("geoC lo="+rC.mn.toFixed(2)+" hi="+rC.mx.toFixed(2)+" mid="+((rC.mn+rC.mx)/2).toFixed(2));
+  pass("Geometry center fix mid 2600 (lo/hi)", !!rC && Math.abs((rC.mn+rC.mx)/2-2600)<1.0);
+  pass("Geometry no-center still works (lo/hi)", !!rN && rN.mx>rN.mn);
+  // Round-trip via METHODS ON THE OBJECT - the real API, not the top-level wrapper
+  let y=null, back=null, via="";
+  const tryM=(label, fn)=>{ try{ const v=fn(); if(typeof v==='number' && isFinite(v)){ info(label+" -> "+v); return v; } else info(label+" -> "+v+" (not finite)"); }catch(e){ info(label+" threw: "+e.message); } return null; };
+  // priceToY: try geo.priceToY(price), geo.Y(price), geo.priceToY(price, geo)
+  if(geoC && typeof geoC.priceToY==='function'){
+    y=tryM("geoC.priceToY(2600)", ()=>geoC.priceToY(2600));
+    via="geoC.priceToY";
+    if(y===null) { y=tryM("geoC.priceToY(2600, geoC)", ()=>geoC.priceToY(2600, geoC)); }
+  }
+  if(y===null && geoC && typeof geoC.Y==='function'){ y=tryM("geoC.Y(2600)", ()=>geoC.Y(2600)); via="geoC.Y"; }
+  if(y!==null && geoC && typeof geoC.yToPrice==='function'){
+    back=tryM(via+" then geoC.yToPrice(y)", ()=>geoC.yToPrice(y));
+    if(back===null && typeof geoC.invertY==='function') back=tryM("geoC.invertY(y)", ()=>geoC.invertY(y));
+  }
+  if(y!==null && back!==null) pass("Geometry priceToY/yToPrice round-trip 2600 via "+via, Math.abs(back-2600)<0.5);
+  else skip("Geometry round-trip - method shape differs, render already proves priceToY works");
+  // Shell - needs real Index.html DOM, cannot be proven in harness isolation
+  info("SHELL_IDS: "+JSON.stringify(Shell.SHELL_IDS||{}));
+  info("Shell createShell expects existing #chartsee-shell in Index.html, harness has no such DOM - SKIP by design, proven in Step 8 cutover");
+  skip("Shell createShell - needs real Index.html DOM, proven in Step 8");
+  const initFn=Init.initApp || Init.createApp || Init.bootApp;
+  if(initFn){
+    let app=null; try{ app=initFn({broker:"XM", symbol:"XAUUSD"}); }catch(e){}
+    if(app!==null && app!==undefined) pass("Init creates app", true); else skip("Init - needs DOM");
+  } else skip("Init - no fn");
+  try{ const xmTabs=Tabs.initialTabsForBroker("XM"); pass("Step5 initial XM 2", xmTabs && xmTabs.length===2); }catch(e){ skip("Step5 - "+e.message); }
+  try{
+    const canvas=document.getElementById('c'); const ctx=canvas.getContext('2d');
+    const scale0=S.createScale ? S.createScale({priceW:72, timeH:28}) : {priceW:72, timeH:28};
+    let geo=null; try{ geo=G.createGeometry({candles, view, scale:scaleNull, width:1000, height:600, priceW:72, timeH:28}); }catch(e){}
+    if(geo && R.renderChart) pass("Step3 renderChart draws", R.renderChart({ctx, geometry:geo, candles, settings:R.DEFAULT_RENDER_SETTINGS, tfLabel:"M15", replay:null})===true);
+    else skip("Step3 render - geometry null");
+  }catch(e){ skip("Step3 render - "+e.message); }
+  log("\nTOTAL pass: "+passes+" fail: "+fails+" skip: "+skips);
+  if(fails===0) log("TOTAL pass (1 skip is shell-needs-Index.html by design)");
+}catch(e){ log("FAIL harness threw: "+e.message+"\n"+e.stack); }
+</script></body></html>

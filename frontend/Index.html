@@ -1,0 +1,98 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ChartSee RW1-2026-12-12</title>
+<link rel="stylesheet" href="css/Style.css?v=RW1-2026-12-12">
+<!-- ChartSee RW1-2026-12-12 - Step 8 cutover.
+  RW1 shell BUILDS its own DOM inside #app via src/shell/shell.js createShell({root, doc}).
+  Do NOT paste P3 DOM (#chartTabBar, #mainToolbar, #chart, #bottomBar, dialogs) back in here -
+  that would duplicate the shell (two tab bars, two canvases, two bottom bars).
+  P3 dialogs (symbol search, Workspaces, SeeLang panel, drawings toolbar, order ticket,
+  accounts) are NOT in RW1 shell.js - they return as RW1 modules after cutover is green.
+  Keep js/01-08.js + P3 Index.html backup until cutover smoke passes. Do NOT delete js/ yet. -->
+<style>
+  html,body{margin:0;padding:0;height:100%;background:#0B0E11;color:#E6E9EF}
+  #app{height:100vh;width:100vw;overflow:hidden}
+  .chartsee-shell{display:flex;flex-direction:column;height:100%;width:100%;font-family:Inter,Arial,sans-serif}
+  .chartsee-topbar{display:flex;gap:8px;align-items:center;padding:8px 12px;border-bottom:1px solid #222a35}
+  .chartsee-broker-btn{padding:6px 12px;border:1px solid #363c4e;background:#1A1F27;color:#E6E9EF;border-radius:6px;cursor:pointer}
+  .chartsee-broker-btn.active{background:#2962ff;border-color:#2962ff;color:#fff}
+  .chartsee-symbol{font-weight:700}
+  .chartsee-tabbar{display:flex;gap:6px;align-items:center;padding:6px 12px;border-bottom:1px solid #222a35;overflow-x:auto}
+  .chartsee-tab-btn{padding:5px 10px;border:1px solid #363c4e;background:#141922;color:#E6E9EF;border-radius:6px;cursor:pointer;white-space:nowrap}
+  .chartsee-tab-btn.active{background:#2962ff;border-color:#2962ff}
+  .chartsee-tab-close{margin-left:8px;cursor:pointer}
+  .chartsee-tab-plus{padding:5px 12px;border:1px solid #363c4e;background:#141922;color:#E6E9EF;border-radius:6px;cursor:pointer}
+  .chartsee-chart-wrap{flex:1;min-height:0;position:relative;background:#0B0E11}
+  .chartsee-canvas{display:block;width:100%;height:100%}
+  .chartsee-bottombar{display:flex;gap:16px;justify-content:space-between;padding:6px 12px;border-top:1px solid #222a35;font-size:12px;color:#8A93A6}
+  #app .rw1-error{padding:20px;color:#ff8080;white-space:pre-wrap}
+</style>
+<script type="importmap">
+{"imports": {
+  "geometry": "./src/chart/geometry.js?v=RW1-2026-12-12",
+  "scale": "./src/chart/scale.js?v=RW1-2026-12-12",
+  "coords": "./src/chart/coords.js?v=RW1-2026-12-12",
+  "render": "./src/chart/render.js?v=RW1-2026-12-12",
+  "crosshair": "./src/chart/crosshair.js?v=RW1-2026-12-12",
+  "store": "./src/state/store.js?v=RW1-2026-12-12",
+  "broker": "./src/state/broker.js?v=RW1-2026-12-12",
+  "persist": "./src/state/persist.js?v=RW1-2026-12-12",
+  "timeUtil": "./src/utils/time.js?v=RW1-2026-12-12",
+  "formatUtil": "./src/utils/format.js?v=RW1-2026-12-12",
+  "domUtil": "./src/utils/dom.js?v=RW1-2026-12-12",
+  "logUtil": "./src/utils/log.js?v=RW1-2026-12-12",
+  "apiMod": "./src/api/api.js?v=RW1-2026-12-12",
+  "dataMod": "./src/data/data.js?v=RW1-2026-12-12",
+  "liveMod": "./src/data/live.js?v=RW1-2026-12-12",
+  "tabsMod": "./src/tabs/tabs.js?v=RW1-2026-12-12",
+  "workspacesMod": "./src/tabs/workspaces.js?v=RW1-2026-12-12",
+  "chartMod": "./src/chart/chart.js?v=RW1-2026-12-12",
+  "drawingsMod": "./src/chart/drawings.js?v=RW1-2026-12-12",
+  "shellMod": "./src/shell/shell.js?v=RW1-2026-12-12",
+  "initMod": "./src/shell/init.js?v=RW1-2026-12-12"
+}}
+</script>
+</head>
+<body><div id="app"></div>
+<script type="module">
+import { initApp } from './src/shell/init.js';
+const root = document.getElementById('app');
+try {
+  const app = await initApp({
+    root,
+    doc: document,
+    apiBase: 'http://127.0.0.1:8000',
+    token: '',
+    storage: window.localStorage,
+    fetchImpl: window.fetch.bind(window),
+    WebSocketImpl: window.WebSocket,
+    nowImpl: () => Date.now(),
+    width: window.innerWidth,
+    height: window.innerHeight,
+    dpr: window.devicePixelRatio || 1,
+    autoLoad: true,
+    startLive: true,
+  });
+  window.__chartseeApp = app;
+  if (!app || app.ok === false) {
+    const el = document.createElement('div');
+    el.className = 'rw1-error';
+    el.textContent = 'ChartSee RW1 init failed: ' + (app && app.error ? app.error : 'unknown - see F12 Console');
+    root.appendChild(el);
+    console.error('ChartSee RW1 init failed', app);
+  } else {
+    console.log('ChartSee RW1-2026-12-12 app ready', { broker: app.getState().broker, symbol: app.getState().symbol });
+  }
+  window.addEventListener('resize', () => {
+    try { app.shell && app.shell.resize(window.innerWidth, window.innerHeight, window.devicePixelRatio || 1); } catch (_) {}
+    try { app.draw && app.draw(); } catch (_) {}
+  });
+} catch (e) {
+  const el = document.createElement('div');
+  el.className = 'rw1-error';
+  el.textContent = 'ChartSee RW1 boot threw: ' + (e && e.message ? e.message : String(e)) + '\nSee F12 Console for stack.';
+  root.appendChild(el);
+  console.error(e);
+}
+</script>
+</body></html>
